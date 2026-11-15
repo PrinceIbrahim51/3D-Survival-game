@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { getWorld } from '/shared/world.js';
 import { buildWorldScene } from './scene.js';
 import { Net } from './net.js';
-import { Input } from './input.js';
+import { Input, isTouchDevice } from './input.js';
 import { Hud } from './hud.js';
 import { GameAudio } from './audio.js';
 import { Game } from './game.js';
@@ -13,7 +13,7 @@ import { causeText } from './hud.js';
 import { loadProfile, saveProfile, recordMatch, OUTFITS, HATS, levelOf } from './profile.js';
 
 const $ = (id) => document.getElementById(id);
-const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const isTouch = isTouchDevice();
 
 // ------------------------------------------------------------------ settings
 const defaults = { sens: 1, vol: 0.7, quality: isTouch ? 'low' : 'medium', invert: false, name: '', room: '', team: 1 };
@@ -51,7 +51,17 @@ scene.add(worldView.group);
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  document.body.classList.toggle('compact', isTouch || w < 900 || h < 560);
+  const compact = isTouch || w < 900 || h < 560;
+  document.body.classList.toggle('compact', compact);
+  // Width that is clear of notches and rounded corners.
+  const probe = getComputedStyle($('safeprobe'));
+  const usable = w - (parseFloat(probe.paddingLeft) || 0) - (parseFloat(probe.paddingRight) || 0);
+  document.body.classList.toggle('narrow', compact && usable < 700);
+  // Touch controls scale with the screen: smaller on a short phone screen
+  // (browser bar showing), larger on tablets. The minimap shrinks with them.
+  const root = document.documentElement.style;
+  root.setProperty('--ts', Math.max(0.76, Math.min(1.3, h / 360, usable / 640)).toFixed(3));
+  root.setProperty('--mm', Math.round(Math.min(104, h * 0.27)) + 'px');
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -150,6 +160,21 @@ async function join(mode) {
   app.mode = mode;
   clearTimeout(app.idleTimer);
   app.joining = true;
+  if (isTouch) {
+    // Phones: go fullscreen landscape when the browser allows it. This has to
+    // happen here, straight from the tap; after waiting for the connection the
+    // browser no longer counts it as the player's own action and refuses.
+    const el = document.documentElement;
+    try {
+      const lock = () => {
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      };
+      const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
+      // Locking the orientation only works once fullscreen has been entered.
+      if (p && p.then) p.then(lock, () => {});
+      else lock();
+    } catch { /* not supported: the layout also fits with the browser bar showing */ }
+  }
   $('conn').textContent = 'Connecting to the game server...';
   try {
     await net.connect();
@@ -168,13 +193,6 @@ async function join(mode) {
     skin: [profile.outfit, profile.hat], pid: profile.pid,
     spawn: dbg ? dbg.split(',').map(Number) : undefined,
   });
-  if (isTouch) {
-    // Phones: go fullscreen landscape when the browser allows it.
-    const el = document.documentElement;
-    const p = el.requestFullscreen ? el.requestFullscreen() : null;
-    if (p && p.catch) p.catch(() => {});
-    if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-  }
 }
 
 // ------------------------------------------------------------- menu wiring
@@ -312,10 +330,19 @@ $('pause-leave').addEventListener('click', leaveMatch);
 // In-game controls react to pointerdown, not click: on a touch screen a click
 // is only produced for the first finger, so with a thumb on the joystick a
 // second finger tapping a weapon slot or the Med Kit would do nothing.
+// The browser still sends a click when the finger lifts, aimed at whatever is
+// under it by then. If the press changed the screen (Leave match brings up the
+// menu) that click would land on a menu button, so it is swallowed.
 function press(el, fn) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    const swallow = (c) => {
+      c.preventDefault();
+      c.stopPropagation();
+    };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, true), 500);
     fn(e);
   });
 }

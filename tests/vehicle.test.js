@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getWorld, FIELDS } from '../shared/world.js';
-import { VEHICLES, makeVehicleState, stepVehicle, seatPosition, vehicleCircles } from '../shared/vehicle.js';
+import { VEHICLES, ENTER_RADIUS, makeVehicleState, stepVehicle, seatPosition, vehicleCircles } from '../shared/vehicle.js';
 import { stepPlayer, makeMoveState } from '../shared/physics.js';
-import { BTN, INPUT_DT, PF, PLAYER_RADIUS } from '../shared/constants.js';
+import { BTN, INPUT_DT, PF, PLAYER_RADIUS, REACH_SLACK } from '../shared/constants.js';
 import { startMatch, hold, parkNear, input } from './helpers.js';
 
 const world = getWorld();
@@ -116,6 +116,21 @@ test('getting in, driving and getting out', () => {
   // Whoever gets in next takes the wheel.
   m.onAction(clients[0], { a: 'use' });
   assert.equal(a.seat, 0);
+});
+
+test('a vehicle can be boarded from the edge of the prompt range, not from far away', () => {
+  const { m, clients } = startMatch(2);
+  const p = clients[0].player;
+  const def = VEHICLES.auto;
+  // Body circles sit `offset` ahead of and behind the centre; the game offers
+  // the vehicle within ENTER_RADIUS of a circle's edge.
+  const reach = Math.sqrt(ENTER_RADIUS * ENTER_RADIUS + def.radius * def.radius);
+  let v = parkNear(m, p, 'auto', reach + REACH_SLACK + 1.5);
+  m.onAction(clients[0], { a: 'use' });
+  assert.equal(p.veh, null, 'too far away');
+  v = parkNear(m, p, 'auto', reach + REACH_SLACK - 0.4);
+  m.onAction(clients[0], { a: 'use' });
+  assert.equal(p.veh, v, 'just past the prompt range still works');
 });
 
 test('drivers cannot shoot, passengers can', () => {

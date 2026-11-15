@@ -7,6 +7,14 @@ const MOUSE_SENS = 0.0022;
 const TOUCH_SENS = 0.0052;
 const STICK_RADIUS = 56;
 
+// True on phones and tablets. A laptop that merely has a touch screen keeps
+// mouse and keyboard controls: its main pointer is a mouse or trackpad.
+export function isTouchDevice() {
+  const mq = (q) => window.matchMedia(q).matches;
+  if (mq('(pointer: coarse)')) return true;
+  return ('ontouchstart' in window || navigator.maxTouchPoints > 0) && !mq('(any-pointer: fine)');
+}
+
 // Keeps receiving move events for a touch that slides off its element.
 function capture(el, pointerId) {
   try {
@@ -19,7 +27,7 @@ export class Input {
     this.canvas = canvas;
     this.settings = settings;
     this.enabled = false; // true while a match is being played
-    this.touch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    this.touch = isTouchDevice();
     this.yaw = 0;
     this.pitch = 0;
     this.mx = 0;
@@ -33,6 +41,10 @@ export class Input {
     this.jump = false;
     this.sprint = false;
     this.reloadUntil = 0;
+    // A quick tap can start and end between two frames. Fire and jump stay
+    // "held" for a moment after touch-down so every tap is acted on.
+    this.fireUntil = 0;
+    this.jumpUntil = 0;
     this.mouseDown = false;
     this.locked = false;
     this.spectating = false; // dead: cursor stays free, drag to look around
@@ -218,17 +230,39 @@ export class Input {
     };
     lookPad($('lookzone'));
     const fireBtn = $('t-fire');
-    lookPad(fireBtn, () => { this.fire = true; fireBtn.classList.add('on'); }, () => { this.fire = false; fireBtn.classList.remove('on'); });
+    const fireDown = (el) => () => {
+      this.fire = true;
+      this.fireUntil = performance.now() + 90;
+      el.classList.add('on');
+    };
+    const fireUp = (el) => () => {
+      this.fire = false;
+      el.classList.remove('on');
+    };
+    lookPad(fireBtn, fireDown(fireBtn), fireUp(fireBtn));
     const fire2 = $('t-fire2');
-    lookPad(fire2, () => { this.fire = true; fire2.classList.add('on'); }, () => { this.fire = false; fire2.classList.remove('on'); });
+    lookPad(fire2, fireDown(fire2), fireUp(fire2));
     const jump = $('t-jump');
-    lookPad(jump, () => { this.jump = true; }, () => { this.jump = false; });
+    lookPad(jump, () => {
+      this.jump = true;
+      this.jumpUntil = performance.now() + 120;
+      jump.classList.add('on');
+    }, () => {
+      this.jump = false;
+      jump.classList.remove('on');
+    });
 
+    // One-shot buttons act on touch-down and light up briefly, so a press is
+    // always seen to register.
     const tap = (id, fn) => {
       const el = $(id);
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         fn(el);
+        el.classList.add('hit');
+        clearTimeout(el._hit);
+        el._hit = setTimeout(() => el.classList.remove('hit'), 160);
       });
     };
     tap('t-ads', (el) => {
@@ -254,6 +288,8 @@ export class Input {
     this.ads = false;
     this.crouch = false;
     this.jump = false;
+    this.fireUntil = 0;
+    this.jumpUntil = 0;
     this.sprint = false;
     this.keys.clear();
     this.actions.length = 0;
@@ -285,12 +321,13 @@ export class Input {
     this.mx = Math.round(mx * 1000) / 1000;
     this.mz = Math.round(mz * 1000) / 1000;
     let b = 0;
-    if (k.has('Space') || this.jump) b |= BTN.JUMP;
+    const now = performance.now();
+    if (k.has('Space') || this.jump || now < this.jumpUntil) b |= BTN.JUMP;
     if (k.has('ShiftLeft') || k.has('ShiftRight') || this.sprint) b |= BTN.SPRINT;
     if (this.crouch || k.has('ControlLeft')) b |= BTN.CROUCH;
     if (this.ads) b |= BTN.ADS;
-    if (this.fire) b |= BTN.FIRE;
-    if (k.has('KeyR') || performance.now() < this.reloadUntil) b |= BTN.RELOAD;
+    if (this.fire || now < this.fireUntil) b |= BTN.FIRE;
+    if (k.has('KeyR') || now < this.reloadUntil) b |= BTN.RELOAD;
     return b;
   }
 }

@@ -142,6 +142,7 @@ export class Game {
     this.hud.setVehicle(null);
     this.hud.setDowned(null);
     this.hud.setUseButton(null);
+    this.hud.setTakeButton(null);
     this.hud.setSpectate(null);
     this.hud.setPrompt(null);
     this.hud.stopProgress();
@@ -1122,37 +1123,42 @@ export class Game {
     if (nowMs - (this.promptAt || 0) >= 100) {
       this.promptAt = nowMs;
       const st = this.st;
+      const touch = this.input.touch;
       const free = this.alive && !s.chute && st && !st.dn;
       let useText = null;
       let useLabel = null;
+      let useName = '';
       if (free && this.myVeh) {
         useLabel = 'EXIT';
+        useName = this.myVeh.def.name;
       } else if (free) {
         const mate = this.downedMateNear();
         const veh = mate ? null : this.vehicleNear();
-        if (mate) {
-          useText = st.rv ? null : 'Revive ' + this.nameOf(mate.id);
-          useLabel = st.rv ? null : 'REVIVE';
+        if (mate && !st.rv) {
+          useName = this.nameOf(mate.id);
+          useText = 'Revive ' + useName;
+          useLabel = 'REVIVE';
         } else if (veh) {
-          useText = (veh.seats[0] ? 'Ride in ' : 'Drive ') + veh.def.name;
+          useName = veh.def.name;
+          useText = (veh.seats[0] ? 'Ride in ' : 'Drive ') + useName;
           useLabel = veh.seats[0] ? 'RIDE' : 'DRIVE';
         }
       }
+      // On a phone Take and Drive are separate buttons, so a weapon lying next
+      // to a vehicle can still be taken. With a keyboard one prompt is shown.
       let it = null;
-      if (free && !this.myVeh && !useText) it = this.nearestLoot(false);
+      if (free && !this.myVeh && (touch || !useText)) it = this.nearestLoot(false);
       if (it !== this.promptItem) {
         this.promptItem = it;
-        this.promptSince = performance.now();
+        this.promptSince = nowMs;
       }
-      if (useText) {
-        hud.setPrompt(useText, this.input.touch ? null : 'E', 'use');
-      } else if (it && performance.now() - this.promptSince > 250) {
-        const full = st.w[0] && st.w[1];
-        hud.setPrompt((full ? 'Swap for ' : 'Pick up ') + ITEMS[it.kind].name, this.input.touch ? null : 'F');
-      } else {
-        hud.setPrompt(null);
-      }
-      hud.setUseButton(this.input.touch ? useLabel : null);
+      const showIt = it && nowMs - this.promptSince > 250;
+      const full = st && st.w[0] && st.w[1];
+      if (useText) hud.setPrompt(useText, 'E');
+      else if (showIt) hud.setPrompt((full ? 'Swap for ' : 'Pick up ') + ITEMS[it.kind].name, 'F');
+      else hud.setPrompt(null);
+      hud.setUseButton(touch ? useLabel : null, useName);
+      hud.setTakeButton(touch && showIt ? (full ? 'SWAP' : 'TAKE') : null, showIt ? ITEMS[it.kind].name : '');
       hud.setVehicle(this.myVeh && this.alive
         ? { name: this.myVeh.def.name, kmh: Math.round(Math.abs(this.myVeh.speed) * 3.6), hp: this.myVeh.hp }
         : null);
@@ -1211,6 +1217,7 @@ export class Game {
     });
     this.hud.setPrompt(null);
     this.hud.setUseButton(null);
+    this.hud.setTakeButton(null);
     this.hud.setVehicle(null);
     this.hud.setDowned(null);
     this.hud.setTeam([]);

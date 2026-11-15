@@ -43,10 +43,12 @@ button {
   font-weight: 700;
   letter-spacing: 0.02em;
 }
-button:hover { background: rgba(255, 255, 255, 0.16); }
 button:active { transform: translateY(1px); }
 button.primary { background: var(--accent); color: #23160a; border-color: transparent; }
-button.primary:hover { background: #ffb04d; }
+@media (hover: hover) {
+  button:hover { background: rgba(255, 255, 255, 0.16); }
+  button.primary:hover { background: #ffb04d; }
+}
 button:disabled { opacity: 0.5; cursor: default; }
 button small { display: block; font-weight: 500; font-size: 12px; opacity: 0.8; margin-top: 2px; letter-spacing: 0; }
 
@@ -172,6 +174,8 @@ h3 { margin: 14px 0 6px; font-size: 12px; letter-spacing: 0.1em; text-transform:
   position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: 50; background: rgba(120, 30, 20, 0.9);
   padding: 10px 18px; border-radius: 10px; font-weight: 700; font-size: 15px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
 }
+/* Invisible ruler: main.js reads the notch insets from its padding. */
+#safeprobe { position: fixed; left: 0; right: 0; top: 0; height: 0; padding: 0 var(--safe-r) 0 var(--safe-l); visibility: hidden; pointer-events: none; }
 #rotate {
   display: none; position: fixed; inset: 0; z-index: 99; background: var(--ink); align-items: center; justify-content: center;
   text-align: center; padding: 30px; font-size: 20px; font-weight: 700;
@@ -205,6 +209,7 @@ h3 { margin: 14px 0 6px; font-size: 12px; letter-spacing: 0.1em; text-transform:
 #killfeed div i { color: var(--dim); font-style: normal; }
 @keyframes feed { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
+#topcenter { display: contents; }
 #zoneinfo { position: absolute; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); text-align: center; font-size: 14px; font-weight: 700; background: rgba(13, 27, 36, 0.6); padding: 6px 14px 8px; border-radius: 10px; min-width: 200px; }
 #zoneinfo.alert { color: #ffd0c8; background: rgba(120, 30, 20, 0.7); }
 #zonebar { height: 4px; background: rgba(255, 255, 255, 0.2); border-radius: 2px; margin-top: 5px; overflow: hidden; }
@@ -269,7 +274,7 @@ h3 { margin: 14px 0 6px; font-size: 12px; letter-spacing: 0.1em; text-transform:
 .slot.empty { opacity: 0.45; }
 .slot.active .wammo { font-size: 20px; }
 
-#teampanel { position: absolute; left: calc(12px + var(--safe-l)); top: calc(150px + var(--safe-t)); display: flex; flex-direction: column; gap: 5px; width: 150px; }
+#teampanel { display: flex; flex-direction: column; gap: 5px; width: 150px; margin-top: 10px; }
 #teampanel .mate { background: rgba(13, 27, 36, 0.6); border-radius: 8px; padding: 4px 8px 6px; font-size: 12px; font-weight: 700; }
 #teampanel .mate span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9df0b0; }
 #teampanel .mate div { height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 3px; overflow: hidden; margin-top: 3px; }
@@ -295,43 +300,90 @@ body.touch #spectate button small { display: none; }
 #pausebtn { position: absolute; left: calc(12px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); padding: 6px 12px; font-size: 13px; opacity: 0.8; display: none; }
 
 /* -------------------------------------------------------- touch layer */
-/* Sits under the HUD so HUD buttons (map, weapons, items) stay tappable. */
+/* Sits under the HUD so HUD buttons (map, weapons, items) stay tappable.
+   Every size and offset is multiplied by --ts, which main.js derives from the
+   screen: the controls shrink to fit a short phone screen (browser bar
+   showing) and grow on tablets. Nothing here may overlap anything tappable in
+   the HUD; scripts/playthrough.mjs checks that on a range of screen sizes. */
 #touch { position: fixed; inset: 0; z-index: 10; }
 #stickzone { position: absolute; left: 0; top: 22%; bottom: 0; width: 42%; }
 #lookzone { position: absolute; right: 0; top: 0; bottom: 0; width: 58%; }
 #stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; left: calc(90px + var(--safe-l)); bottom: calc(30px + var(--safe-b)); top: auto; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 #stick.live { bottom: auto; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); }
-.tbtn { position: absolute; border-radius: 50%; width: 62px; height: 62px; padding: 0; font-size: 11px; background: rgba(13, 27, 36, 0.5); border: 2px solid rgba(255, 255, 255, 0.4); color: #fff; }
+.tbtn, .tact { position: absolute; padding: 0; color: #fff; touch-action: none; -webkit-touch-callout: none; }
+.tbtn:active, .tact:active { transform: none; }
+
+/* Right thumb: fire in the corner, the rest in an arc around it. */
+.tbtn { border-radius: 50%; width: calc(56px * var(--ts)); height: calc(56px * var(--ts)); font-size: max(9px, calc(11px * var(--ts))); background: rgba(13, 27, 36, 0.5); border: 2px solid rgba(255, 255, 255, 0.4); }
 .tbtn.on { background: rgba(255, 155, 33, 0.6); }
-#t-fire { right: calc(24px + var(--safe-r)); bottom: calc(58px + var(--safe-b)); width: 80px; height: 80px; font-size: 13px; background: rgba(200, 60, 40, 0.5); }
-#t-fire2 { left: calc(20px + var(--safe-l)); top: 26%; width: 56px; height: 56px; background: rgba(200, 60, 40, 0.35); }
-#t-ads { right: calc(116px + var(--safe-r)); bottom: calc(92px + var(--safe-b)); width: 58px; height: 58px; }
-#t-jump { right: calc(18px + var(--safe-r)); bottom: calc(150px + var(--safe-b)); width: 56px; height: 56px; }
-#t-crouch { right: calc(88px + var(--safe-r)); bottom: calc(160px + var(--safe-b)); width: 50px; height: 50px; font-size: 9px; }
-#t-reload { right: calc(120px + var(--safe-r)); bottom: calc(26px + var(--safe-b)); width: 52px; height: 52px; font-size: 9px; }
-#t-use { left: 50%; top: 52%; margin-left: -162px; width: 66px; height: 66px; background: rgba(43, 196, 180, 0.8); color: #06231f; border-color: #fff; }
-#t-pickup { left: 50%; top: 52%; margin-left: 96px; width: 66px; height: 66px; background: rgba(255, 155, 33, 0.75); color: #23160a; border-color: #fff; }
+#t-fire { right: calc(22px * var(--ts) + var(--safe-r)); bottom: calc(46px * var(--ts) + var(--safe-b)); width: calc(80px * var(--ts)); height: calc(80px * var(--ts)); font-size: max(10px, calc(13px * var(--ts))); background: rgba(200, 60, 40, 0.5); }
+#t-fire.on, #t-fire2.on { background: rgba(255, 110, 60, 0.75); }
+#t-reload { right: calc(114px * var(--ts) + var(--safe-r)); bottom: calc(18px * var(--ts) + var(--safe-b)); width: calc(50px * var(--ts)); height: calc(50px * var(--ts)); font-size: max(8px, calc(9px * var(--ts))); }
+#t-ads { right: calc(112px * var(--ts) + var(--safe-r)); bottom: calc(78px * var(--ts) + var(--safe-b)); }
+#t-jump { right: calc(16px * var(--ts) + var(--safe-r)); bottom: calc(136px * var(--ts) + var(--safe-b)); }
+#t-crouch { right: calc(82px * var(--ts) + var(--safe-r)); bottom: calc(144px * var(--ts) + var(--safe-b)); width: calc(50px * var(--ts)); height: calc(50px * var(--ts)); font-size: max(8px, calc(9px * var(--ts))); }
+/* Left index finger: a second fire button, below the counters and team row. */
+#t-fire2 { left: calc(16px + var(--safe-l)); top: max(30%, calc(104px + var(--safe-t))); background: rgba(200, 60, 40, 0.35); }
+
+/* Take / swap and drive / exit / revive: two labelled buttons beside the
+   thumb cluster, always above the weapon bar. */
+.tact { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; right: calc(178px * var(--ts) + var(--safe-r)); width: calc(132px * var(--ts)); height: calc(46px * var(--ts)); padding: 0 calc(15px * var(--ts)); border-radius: calc(23px * var(--ts)); border: 2px solid #fff; text-align: left; line-height: 1.15; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+.tact b { font-size: max(10px, calc(13px * var(--ts))); letter-spacing: 0.08em; }
+.tact span { font-size: max(9px, calc(11px * var(--ts))); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
+.tact span:empty { display: none; }
+.tact.hit { filter: brightness(1.4); }
+/* Drive / exit sits lower: it is the one shown while driving, when the top of
+   the screen is busiest. Neither button ever moves, so a tap cannot miss. */
+#t-use { bottom: calc(max(118px * var(--ts), 116px) + var(--safe-b)); background: rgba(43, 196, 180, 0.92); color: #06231f; }
+#t-pickup { bottom: calc(max(118px * var(--ts), 116px) + 54px * var(--ts) + var(--safe-b)); background: rgba(255, 155, 33, 0.92); color: #23160a; }
+/* Watching after being eliminated: only looking around is left. */
+body.spec #touch .tbtn, body.spec #touch .tact, body.spec #stick { display: none; }
 
 /* Compact HUD for phones and small windows; leaves room for thumbs. */
-body.touch #pausebtn { display: block; left: auto; right: calc(126px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: auto; }
-body.compact #minimap { width: 104px; height: 104px; }
+body.touch #pausebtn { display: block; left: auto; right: calc(var(--mm, 104px) + 22px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: auto; }
+body.compact #minimap { width: var(--mm, 104px); height: var(--mm, 104px); }
 body.touch #maphint { display: none; }
-body.compact #weapons { flex-direction: row; right: auto; left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--safe-b)); }
-body.compact .slot { min-width: 0; padding: 6px 9px; font-size: 12px; }
+body.touch #prompt { display: none; }
+/* The centre column is centred in, and sized from, the part of the screen
+   that is clear of notches, the same area the thumb buttons are placed in. */
+body.compact { --uw: calc(100vw - var(--safe-l) - var(--safe-r)); --mid: calc(50% + (var(--safe-l) - var(--safe-r)) / 2); }
+body.compact #bottom { left: var(--mid); width: min(340px, calc(var(--uw) * 0.42)); bottom: calc(8px + var(--safe-b)); }
+body.compact #belt { gap: 4px; max-width: 100%; }
+body.compact .item { padding: 5px 6px; font-size: 11px; min-width: 0; flex: 0 1 auto; }
+body.compact .item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body.compact #packinfo { display: none; }
+/* Using a bandage or med kit: the progress bar takes the place of the health bars. */
+body.compact #progress { position: absolute; left: 0; right: 0; top: 0; height: 28px; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #10222c; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 6px; font-size: 12px; }
+body.compact #progress div { position: absolute; inset: 0; z-index: -1; height: auto; margin: 0; border-radius: 0; background: none; }
+body.compact #progress i { background: rgba(255, 155, 33, 0.6); }
+body.compact #weapons { flex-direction: row; align-items: stretch; right: auto; left: var(--mid); transform: translateX(-50%); bottom: calc(74px + var(--safe-b)); width: min(340px, calc(var(--uw) * 0.42)); gap: 4px; }
+body.compact .slot { flex: 1 1 0; min-width: 0; padding: 4px 8px; font-size: 11px; gap: 6px; line-height: 1.15; }
+body.compact .slot[data-slot="2"] { flex: 0 0 auto; }
+body.compact .slot .wname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.compact .slot .watt { overflow: hidden; text-overflow: ellipsis; }
+body.compact .slot .wammo { white-space: nowrap; text-align: right; }
+body.compact .slot .wammo small { display: block; font-size: 10px; }
+body.compact .slot.active .wammo { font-size: 14px; }
 body.touch .slot { grid-template-columns: 1fr auto; }
 body.touch .slot b, body.touch .item b { display: none; }
-body.compact .slot.active .wammo { font-size: 15px; }
-body.compact #bottom { width: min(330px, 44vw); bottom: calc(8px + var(--safe-b)); }
-body.compact .item { padding: 5px 6px; font-size: 11px; }
-body.compact #packinfo { display: none; }
 body.compact #prompt { top: 54%; }
 body.compact #counters .small { display: none; }
 body.compact #killfeed { font-size: 11px; max-width: 34vw; }
-body.compact #teampanel { top: calc(84px + var(--safe-t)); width: 112px; }
-body.compact #teampanel .mate { padding: 2px 6px 4px; font-size: 10px; }
-body.compact #vehinfo { top: calc(46px + var(--safe-t)); font-size: 12px; padding: 4px 10px; }
+body.compact #teampanel { flex-direction: row; width: auto; gap: 4px; margin-top: 6px; }
+body.compact #teampanel .mate { width: 78px; padding: 2px 6px 4px; font-size: 10px; }
+/* Zone, vehicle, pick-ups and announcements stack in one column. */
+body.compact #topcenter { display: flex; flex-direction: column; align-items: center; gap: 5px; position: absolute; left: 50%; top: calc(8px + var(--safe-t)); transform: translateX(-50%); width: min(60vw, 520px); }
+body.compact #topcenter > * { position: static; transform: none; }
 body.compact #zoneinfo { font-size: 12px; min-width: 150px; padding: 4px 10px 6px; }
+body.compact #vehinfo { font-size: 12px; padding: 4px 10px; min-width: 150px; }
+body.compact #pickuplog { font-size: 12px; }
+body.compact #announce { width: 100%; font-size: clamp(14px, 2.2vw, 22px); line-height: 1.2; }
+body.compact #announce:not(.show) { display: none; }
+/* Narrow phones: a tighter item belt so it stays clear of the thumb buttons. */
+body.narrow #belt { gap: 3px; }
+body.narrow .item { padding: 4px 5px; font-size: 10px; gap: 3px; }
+body.narrow .item em { font-size: 12px; min-width: 8px; }
 
 @media (max-height: 430px) {
   .panel { padding: 16px; }

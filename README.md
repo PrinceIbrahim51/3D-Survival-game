@@ -65,14 +65,16 @@ Players who enter a lobby together are put on the same team.
 | Crouch | C (toggle) or left Ctrl (hold) | CROUCH (toggle) |
 | Reload | R | RELOAD |
 | Switch weapon | 1, 2, 3, Q or mouse wheel | Tap a weapon slot |
-| Pick up / swap weapon | F | TAKE |
-| Get in or out of a vehicle, revive | E | DRIVE / RIDE / EXIT / REVIVE button |
+| Pick up / swap weapon | F | TAKE button, or SWAP when both slots are full; it names the weapon |
+| Get in or out of a vehicle, revive | E | DRIVE / RIDE / EXIT / REVIVE button, beside the right thumb |
 | Drop weapon | G | - |
 | Bandage / Med Kit | 4 / 5 (H picks one for you) | Tap the item |
 | Frag grenade / Smoke grenade | 6 / 7 | Tap the item |
 | Map | M | Tap the minimap |
 | Settings | Esc | II button |
 | Next spectated player | N or Space | Next player |
+
+On phones and tablets the on-screen controls size themselves to the screen. They fit with the browser's address bar showing as well as in fullscreen, keep clear of notches, and never sit on top of each other; the functional test checks every button on twenty screen sizes.
 
 ### Weapons and items
 
@@ -202,8 +204,8 @@ A match takes about five minutes with the default zone schedule ([`shared/zone.j
 
 | Command | What it covers |
 | --- | --- |
-| `npm test` | 94 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
-| `npm run test:play` | Functional play-through in a real browser: 101 checks across menus, movement, weapons, healing, throwables, vehicles, team play, touch controls, watching, private rooms, reconnecting and finishing a match. |
+| `npm test` | 96 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
+| `npm run test:play` | Functional play-through in a real browser: 174 checks across menus, movement, weapons, healing, throwables, vehicles, team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
 | `npm run test:browser` | Smoke test: two browser tabs in one match see each other move; one leaves and the other wins. |
 | `npm run check -- <url>` | Checks any running server from outside: join, start, inputs, snapshots, connection hand-over. |
 | `npm run test:load` | Load test with real connections for 16, 32, 50 and 100 players. |

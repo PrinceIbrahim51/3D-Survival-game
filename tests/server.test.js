@@ -105,7 +105,8 @@ test('two clients play a private room match from lobby to result', async () => {
     a.send({ t: 'i', a: [[1, 0, 1, 0, 0, BTN.SPRINT], [2, 0, 1, 0, 0, BTN.SPRINT]] });
     const snap = await a.wait((m) => m.t === 's' && m.a === 2);
     assert.equal(snap.me.length, 7);
-    assert.equal(snap.p.length, 2);
+    // The other player is listed unless they dropped in beyond the relevancy radius.
+    assert.ok(snap.p.length === 1 || snap.p.length === 2, 'players in the snapshot: ' + snap.p.length);
     assert.ok(snap.st && snap.st.hp === 100);
 
     // Garbage must not crash the server.

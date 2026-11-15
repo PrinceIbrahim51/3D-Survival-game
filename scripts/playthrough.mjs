@@ -8,7 +8,7 @@
 //   npm install --no-save playwright && npx playwright install chromium
 //   node scripts/playthrough.mjs
 //
-// Options: --only=desktop,touch,team,watch,finish   run selected parts
+// Options: --only=desktop,touch,buttons,team,watch,finish   run selected parts
 //          --shots=DIR                              save screenshots there
 
 import fs from 'node:fs';
@@ -47,10 +47,14 @@ async function startServer(env) {
   return { app, base: `http://127.0.0.1:${port}` };
 }
 
-async function openPage(base, { touch = false, query = '', label = 'page' } = {}) {
-  const ctx = touch
-    ? await browser.newContext({ ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 })
-    : await browser.newContext({ viewport: { width: 960, height: 540 } });
+const ANDROID = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+async function openPage(base, { touch = false, viewport = null, query = '', label = 'page' } = {}) {
+  const ctx = touch && viewport
+    ? await browser.newContext({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 1, userAgent: ANDROID })
+    : touch
+      ? await browser.newContext({ ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 })
+      : await browser.newContext({ viewport: { width: 960, height: 540 } });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     if (!localStorage.getItem('pls-settings')) localStorage.setItem('pls-settings', JSON.stringify({ quality: 'low' }));
@@ -72,6 +76,66 @@ async function openPage(base, { touch = false, query = '', label = 'page' } = {}
 }
 
 const sleep = (page, ms) => page.waitForTimeout(ms);
+
+// For every in-game button: how much of it a finger can actually reach. A
+// point counts only if the button itself is the top element there, so a
+// button hidden under another one, or hanging off the screen, is caught.
+const BUTTONS = ['#t-fire', '#t-fire2', '#t-ads', '#t-jump', '#t-crouch', '#t-reload', '#t-pickup', '#t-use',
+  '#weapons .slot[data-slot="0"]', '#weapons .slot[data-slot="1"]', '#weapons .slot[data-slot="2"]',
+  '#btn-bandage', '#btn-medkit', '#btn-grenade', '#btn-smoke', '#mapwrap', '#pausebtn'];
+function buttonReport(page) {
+  return page.evaluate((selectors) => {
+    const problems = [];
+    const boxes = [];
+    for (const q of selectors) {
+      const el = document.querySelector(q);
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) {
+        problems.push(q + ' is not shown');
+        continue;
+      }
+      const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+      let n = 0;
+      let ok = 0;
+      const under = new Set();
+      for (let i = 0; i < 11; i++) {
+        for (let j = 0; j < 11; j++) {
+          const x = r.left + (r.width * (i + 0.5)) / 11;
+          const y = r.top + (r.height * (j + 0.5)) / 11;
+          // Points in the cut-off rounded corners are not part of the button.
+          const cx = Math.max(r.left + rad, Math.min(r.right - rad, x));
+          const cy = Math.max(r.top + rad, Math.min(r.bottom - rad, y));
+          if (Math.hypot(x - cx, y - cy) > rad - 1.5) continue;
+          n++;
+          const hit = document.elementFromPoint(x, y);
+          if (hit && (hit === el || el.contains(hit))) ok++;
+          else under.add(hit ? '#' + (hit.id || hit.className) : 'nothing');
+        }
+      }
+      if (ok < n) problems.push(`${q} is only ${Math.round((ok / n) * 100)}% tappable (covered by ${[...under].join(', ')})`);
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) problems.push(q + ' reaches off the screen');
+      if (Math.min(r.width, r.height) < 24) problems.push(`${q} is too small to tap (${Math.round(r.width)}x${Math.round(r.height)})`);
+      boxes.push({ q, r, round: rad >= Math.min(r.width, r.height) / 2 - 1 && Math.abs(r.width - r.height) < 2 });
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        let touching;
+        if (a.round && b.round) {
+          const d = Math.hypot((a.r.left + a.r.right - b.r.left - b.r.right) / 2, (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2);
+          touching = d < (a.r.width + b.r.width) / 2;
+        } else if (a.round || b.round) {
+          continue; // a circle next to a box is covered by the reach test above
+        } else {
+          touching = a.r.left < b.r.right - 0.5 && b.r.left < a.r.right - 0.5 && a.r.top < b.r.bottom - 0.5 && b.r.top < a.r.bottom - 0.5;
+        }
+        if (touching) problems.push(`${a.q} overlaps ${b.q}`);
+      }
+    }
+    return problems;
+  }, BUTTONS);
+}
 
 // --------------------------------------------------------------------------
 // Desktop: solo practice, keyboard and mouse
@@ -398,7 +462,7 @@ if (wants('touch')) {
   await sleep(page, 500);
   await page.dbg({ veh: 'auto' });
   await sleep(page, 900);
-  check('a DRIVE button appears next to a vehicle', await page.isVisible('#t-use') && (await page.textContent('#t-use')) === 'DRIVE', await page.textContent('#t-use'));
+  check('a DRIVE button appears next to a vehicle', await page.isVisible('#t-use') && (await page.textContent('#t-use b')) === 'DRIVE', await page.textContent('#t-use'));
   await page.tap('#t-use');
   await sleep(page, 700);
   check('DRIVE gets in', !!(await page.st()).veh);
@@ -409,7 +473,7 @@ if (wants('touch')) {
   await touch('touchEnd', []);
   b = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
   check('the joystick drives the vehicle', Math.hypot(b.x - a.x, b.z - a.z) > 6, Math.hypot(b.x - a.x, b.z - a.z));
-  check('the button now says EXIT', (await page.textContent('#t-use')) === 'EXIT');
+  check('the button now says EXIT', (await page.textContent('#t-use b')) === 'EXIT');
   await page.shot('touch-driving');
   await sleep(page, 2500);
   await page.tap('#t-use');
@@ -422,6 +486,237 @@ if (wants('touch')) {
   await page.tap('#pausebtn');
   await sleep(page, 300);
   check('the pause button opens settings', await page.isVisible('#pause'));
+  await page.context().close();
+  await app.close();
+}
+
+// --------------------------------------------------------------------------
+// Every on-screen button, on a short phone screen and across screen sizes
+// --------------------------------------------------------------------------
+// 740x304 is a common Android phone in landscape with the browser's address bar
+// showing. On screens this short the weapon bar used to cover the Drive and
+// Take buttons, so taps on them switched weapons instead.
+if (wants('buttons')) {
+  const { app, base } = await startServer({ BOT_FILL: '3', ZONE_SCALE: '4' });
+  const page = await openPage(base, { touch: true, viewport: { width: 740, height: 304 }, query: '?spawn=-30,12,1.5708', label: 'buttons' });
+  area = 'buttons';
+  await page.tap('#play-practice');
+  await page.inGame();
+  check('starting a match on a phone goes fullscreen straight from the tap', await page.g(() => !!document.fullscreenElement));
+  // Back to a window: the rest runs with the browser bar showing, the hard case.
+  await page.g(() => document.fullscreenElement && document.exitFullscreen());
+  await sleep(page, 400);
+  await page.dbg({ calm: 1 });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  // A finger on a button; fx, fy say where on the button (0..1).
+  const spot = async (sel, fx = 0.5, fy = 0.5) => {
+    const b = await page.locator(sel).boundingBox();
+    return { x: b.x + b.width * fx, y: b.y + b.height * fy };
+  };
+  const tap = async (sel, fx = 0.5, fy = 0.5, ms = 70) => {
+    const p = await spot(sel, fx, fy);
+    await touch('touchStart', [{ ...p, id: 9 }]);
+    await sleep(page, ms);
+    await touch('touchEnd', []);
+    await sleep(page, 500);
+  };
+  const label = (sel) => page.g((q) => { const el = document.querySelector(q); return el.classList.contains('hidden') ? null : [el.firstElementChild.textContent, el.lastElementChild.textContent]; }, sel);
+  const has = async (kind) => (await page.st()).w.some((w) => w && w[0] === kind);
+
+  // --- Take and Swap
+  await page.dbg({ give: ['ar', 30] });
+  await sleep(page, 700);
+  await page.dbg({ give: ['pistol', 12], dx: -2 });
+  await sleep(page, 900);
+  let l = await label('#t-pickup');
+  check('with a free slot the button reads TAKE and names the weapon', l && l[0] === 'TAKE' && l[1] === 'Minnal P9', l);
+  await tap('#t-pickup', 0.5, 0.82);
+  check('tapping the lower edge of TAKE picks the weapon up', await has('pistol'), (await page.st()).w);
+  await page.dbg({ give: ['shotgun', 5], dx: -2 });
+  await sleep(page, 900);
+  l = await label('#t-pickup');
+  check('with both slots full the button reads SWAP', l && l[0] === 'SWAP' && l[1] === 'Idi-12 Shotgun', l);
+  await tap('#t-pickup', 0.12, 0.5);
+  check('tapping the left end of SWAP swaps the weapon in hand', await has('shotgun'), (await page.st()).w);
+
+  // --- Weapon slots
+  for (const n of [0, 1, 2, 0]) {
+    await tap(`#weapons .slot[data-slot="${n}"]`);
+    check(`tapping weapon slot ${n + 1} selects it`, (await page.st()).s === n, (await page.st()).s);
+  }
+
+  // --- Healing
+  await page.dbg({ hp: 40 });
+  await page.dbg({ give: ['bandage', 2] });
+  await page.dbg({ give: ['medkit', 1] });
+  await sleep(page, 700);
+  await tap('#btn-bandage');
+  check('tapping Bandage starts bandaging', (await page.st()).hl === 'bandage', (await page.st()).hl);
+  check('the progress bar shows without moving the weapon bar', await page.isVisible('#progress') && (await buttonReport(page)).filter((x) => /slot|btn-/.test(x)).length === 0);
+  await sleep(page, 3200);
+  check('the bandage heals', (await page.st()).hp === 60, (await page.st()).hp);
+  await tap('#btn-medkit');
+  check('tapping Med Kit starts healing', (await page.st()).hl === 'medkit', (await page.st()).hl);
+  await sleep(page, 6200);
+  check('the med kit restores full health', (await page.st()).hp === 100, (await page.st()).hp);
+
+  // --- Throwables
+  await page.dbg({ give: ['grenade', 1] });
+  await page.dbg({ give: ['smoke', 1] });
+  await sleep(page, 700);
+  await tap('#btn-grenade');
+  check('tapping Frag throws a grenade', (await page.st()).gr === 0, (await page.st()).gr);
+  await sleep(page, 1200);
+  await tap('#btn-smoke');
+  check('tapping Smoke throws a smoke grenade', (await page.st()).sm === 0, (await page.st()).sm);
+
+  // --- Thumb buttons
+  await page.dbg({ give: ['a_shell', 8] });
+  await sleep(page, 600);
+  await tap('#weapons .slot[data-slot="0"]');
+  const active = async () => { const st = await page.st(); return st.w[st.s]; };
+  check('the shotgun is in hand for the fire and reload checks', (await active())[0] === 'shotgun', await active());
+  let mag = (await active())[1];
+  await tap('#t-fire', 0.5, 0.5, 60);
+  check('a quick tap on FIRE fires', (await active())[1] < mag, [mag, (await active())[1]]);
+  mag = (await active())[1];
+  await tap('#t-fire2', 0.5, 0.5, 60);
+  check('a quick tap on the left FIRE button fires', (await active())[1] < mag, [mag, (await active())[1]]);
+  await tap('#t-reload');
+  await sleep(page, 3400);
+  check('RELOAD refills the magazine', (await active())[1] === 5, (await active())[1]);
+  await tap('#t-ads');
+  check('AIM switches aiming on', await page.g(() => window.__pls.input.ads && document.querySelector('#t-ads').classList.contains('on')));
+  await tap('#t-ads');
+  check('AIM again switches it off', await page.g(() => !window.__pls.input.ads));
+  await tap('#t-crouch');
+  check('CROUCH crouches', await page.g(() => window.__pls.game.s.crouch));
+  await tap('#t-crouch');
+  check('CROUCH again stands up', await page.g(() => !window.__pls.game.s.crouch));
+  const jp = await spot('#t-jump');
+  await touch('touchStart', [{ ...jp, id: 9 }]);
+  await sleep(page, 60);
+  await touch('touchEnd', []);
+  const jumped = await page.waitForFunction(() => !window.__pls.game.s.ground, null, { timeout: 1500, polling: 30 }).then(() => true).catch(() => false);
+  check('a quick tap on JUMP jumps', jumped);
+  await sleep(page, 1200);
+
+  // --- Drive, Exit
+  await page.dbg({ tp: [-46, 12] });
+  await sleep(page, 500);
+  await page.dbg({ veh: 'auto' });
+  await sleep(page, 1000);
+  l = await label('#t-use');
+  check('next to a vehicle the button reads DRIVE and names it', l && l[0] === 'DRIVE' && l[1] === 'Auto', l);
+  check('TAKE is not offered when there is nothing to take', (await label('#t-pickup')) === null, await label('#t-pickup'));
+  await tap('#t-use', 0.5, 0.85);
+  check('tapping the lower edge of DRIVE gets in', !!(await page.st()).veh);
+  l = await label('#t-use');
+  check('the button now reads EXIT', l && l[0] === 'EXIT', l);
+  const sx = 120;
+  const sy = 304 - 80;
+  let a = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
+  await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
+  await touch('touchMove', [{ x: sx, y: sy - 50, id: 1 }]);
+  await sleep(page, 1800);
+  await touch('touchEnd', []);
+  let b = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
+  check('the joystick drives the vehicle', Math.hypot(b.x - a.x, b.z - a.z) > 5, Math.hypot(b.x - a.x, b.z - a.z));
+  await page.shot('buttons-driving');
+  await sleep(page, 2500);
+  await tap('#t-use', 0.88, 0.5);
+  check('tapping the right end of EXIT gets out', !(await page.st()).veh);
+
+  // --- Take and Drive side by side, with a thumb on the joystick
+  await page.dbg({ give: ['sniper', 5], dx: -2 });
+  await sleep(page, 1000);
+  check('a weapon lying next to a vehicle offers both SWAP and DRIVE', (await label('#t-pickup')) !== null && (await label('#t-use')) !== null, [await label('#t-pickup'), await label('#t-use')]);
+  await page.shot('buttons-phone');
+  const twoFinger = async (sel) => {
+    const p = await spot(sel);
+    await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
+    await sleep(page, 120);
+    await touch('touchStart', [{ x: sx, y: sy, id: 1 }, { ...p, id: 2 }]);
+    await sleep(page, 80);
+    await touch('touchEnd', []);
+    await sleep(page, 500);
+  };
+  await twoFinger('#t-pickup');
+  check('SWAP works with a thumb resting on the joystick', await has('sniper'), (await page.st()).w);
+  await twoFinger('#t-use');
+  check('DRIVE works with a thumb resting on the joystick', !!(await page.st()).veh);
+  await tap('#t-use');
+  check('EXIT gets out again', !(await page.st()).veh);
+
+  // --- Map and pause
+  await tap('#mapwrap');
+  check('tapping the minimap opens the map', await page.isVisible('#bigmap'));
+  await tap('#bigmap');
+  check('tapping the map closes it', !(await page.isVisible('#bigmap')));
+  await tap('#pausebtn');
+  check('the pause button opens settings', await page.isVisible('#pause'));
+  await page.tap('#pause-resume');
+  check('Resume closes settings', !(await page.isVisible('#pause')));
+
+  // --- Every button on every screen size
+  // Phones in landscape with and without the browser bar, then tablets. Both
+  // action buttons are showing, the weapon bar is full and has attachments.
+  area = 'screen sizes';
+  await page.dbg({ give: ['att_mag', 1] });
+  await page.dbg({ give: ['att_grip', 1] });
+  await page.dbg({ give: ['shotgun', 5], dx: -2 });
+  await sleep(page, 1000);
+  const resizeTo = async (w, h) => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.g(() => window.dispatchEvent(new Event('resize')));
+    await sleep(page, 250);
+  };
+  const SIZES = [[568, 260], [568, 320], [640, 280], [640, 304], [640, 360], [667, 331], [667, 375], [740, 304], [740, 360], [780, 290], [800, 304], [800, 360],
+    [844, 390], [873, 337], [915, 356], [915, 412], [932, 430], [1024, 768], [1180, 820], [1366, 1024]];
+  for (const [w, h] of SIZES) {
+    await resizeTo(w, h);
+    const problems = await buttonReport(page);
+    check(`${w}x${h}: all 17 buttons are on screen, fully tappable and clear of each other`, problems.length === 0, problems);
+    if (shots && (w === 568 || w === 1180)) await page.shot(`buttons-${w}x${h}`);
+  }
+  // Phones with a notch: the screen edges are not usable.
+  await page.addStyleTag({ content: ':root{--safe-l:47px;--safe-r:47px;--safe-b:21px}' });
+  for (const [w, h] of [[667, 331], [750, 342], [812, 375], [844, 390], [932, 430]]) {
+    await resizeTo(w, h);
+    const problems = await buttonReport(page);
+    check(`${w}x${h} with a notch and home bar: all buttons fully tappable`, problems.length === 0, problems);
+  }
+  await page.addStyleTag({ content: ':root{--safe-l:0px;--safe-r:0px;--safe-b:0px}' });
+
+  // The two action buttons, tapped for real on the smallest screens.
+  for (const [w, h] of [[568, 260], [640, 304]]) {
+    await resizeTo(w, h);
+    const before = (await page.st()).w.map((x) => x[0]).join();
+    await tap('#t-pickup', 0.5, 0.8);
+    check(`${w}x${h}: SWAP swaps`, (await page.st()).w.map((x) => x[0]).join() !== before, [before, (await page.st()).w]);
+    await sleep(page, 500);
+    await tap('#t-use', 0.5, 0.8);
+    check(`${w}x${h}: DRIVE gets in`, !!(await page.st()).veh);
+    await tap('#t-use', 0.5, 0.2);
+    check(`${w}x${h}: EXIT gets out`, !(await page.st()).veh);
+    await sleep(page, 400);
+  }
+
+  // Eliminated: the play buttons go away, Next and Leave stay tappable.
+  area = 'buttons';
+  await resizeTo(740, 304);
+  await page.dbg({ hurt: 500 });
+  await page.waitForSelector('#death:not(.hidden)', { timeout: 8000 }).catch(() => {});
+  await page.tap('#death-spectate');
+  await sleep(page, 600);
+  check('while spectating the play buttons are hidden', !(await page.isVisible('#t-fire')) && !(await page.isVisible('#t-pickup')));
+  const before = await page.textContent('#specname');
+  await tap('#specnext');
+  check('Next player switches the player being watched', (await page.textContent('#specname')) !== before, [before, await page.textContent('#specname')]);
+  await tap('#specleave');
+  await sleep(page, 600);
+  check('Leave match returns to the menu and stays there', await page.isVisible('#menu') && await page.g(() => window.__pls.screen === 'menu' && document.querySelector('#profile').classList.contains('hidden')), await page.g(() => window.__pls.screen));
   await page.context().close();
   await app.close();
 }

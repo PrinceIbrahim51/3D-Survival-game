@@ -30,11 +30,17 @@
         <div class="counter"><span id="kills">0</span><label>KILLS</label></div>
         <div class="counter small"><span id="ping">--</span><label>PING</label></div>
       </div>
+      <div id="teampanel" class="hidden"></div>
       <div id="killfeed"></div>
     </div>
 
-    <div id="zoneinfo"><span id="zonetext"></span><div id="zonebar"><i></i></div></div>
-    <div id="announce"></div>
+    <!-- On phones these stack in one column so they can never cover each other. -->
+    <div id="topcenter">
+      <div id="zoneinfo"><span id="zonetext"></span><div id="zonebar"><i></i></div></div>
+      <div id="vehinfo" class="hidden"><b id="vehname"></b><span id="vehspeed">0</span> km/h<div class="bar"><i id="vehbar"></i></div><small>E to get out</small></div>
+      <div id="announce"></div>
+      <div id="pickuplog"></div>
+    </div>
 
     <div id="mapwrap">
       <canvas id="minimap" width="220" height="220"></canvas>
@@ -45,7 +51,6 @@
     <div id="hitmarker"></div>
     <div id="dmgdir"></div>
     <div id="prompt" class="hidden"></div>
-    <div id="pickuplog"></div>
 
     <div id="bottom">
       <div id="progress" class="hidden"><span id="progresstext"></span><div><i></i></div></div>
@@ -68,8 +73,6 @@
       <button class="slot" data-slot="2"><b>3</b><span class="wname">Fists</span><em class="wammo"></em></button>
     </div>
 
-    <div id="teampanel" class="hidden"></div>
-    <div id="vehinfo" class="hidden"><b id="vehname"></b><span id="vehspeed">0</span> km/h<div class="bar"><i id="vehbar"></i></div><small>E to get out</small></div>
     <div id="downed" class="hidden"><h2>KNOCKED DOWN</h2><p id="downedtext"></p></div>
 
     <div id="spectate" class="hidden">
@@ -91,8 +94,9 @@
     <button class="tbtn" id="t-jump">JUMP</button>
     <button class="tbtn" id="t-crouch">CROUCH</button>
     <button class="tbtn" id="t-reload">RELOAD</button>
-    <button class="tbtn hidden" id="t-pickup">TAKE</button>
-    <button class="tbtn hidden" id="t-use">USE</button>
+    <!-- Shown only when there is something to take, drive or revive. -->
+    <button class="tact hidden" id="t-pickup"><b>TAKE</b><span></span></button>
+    <button class="tact hidden" id="t-use"><b>DRIVE</b><span></span></button>
   </div>
 
   <div id="bigmap" class="hidden"><canvas id="bigmapcanvas" width="720" height="720"></canvas><p>Tap or press M to close</p></div>
@@ -224,6 +228,7 @@
 
   <div id="banner" class="hidden"><h1></h1><p></p></div>
   <div id="netstatus" class="hidden"></div>
+  <div id="safeprobe"></div>
   <div id="rotate">Rotate your device to landscape to play</div>
 
   <script type="module" src="/js/main.js"></script>

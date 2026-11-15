@@ -47,6 +47,11 @@ export const REVIVE_HP = 30;
 export const REVIVE_RANGE = 2.4;
 export const PICKUP_RADIUS = 1.5; // automatic pickup range
 export const INTERACT_RADIUS = 2.6; // manual pickup range
+// The server sees a moving player a little behind where their own screen shows
+// them. It accepts take, drive and revive requests from this much further away
+// than the range at which the client offers them, so a button that is on screen
+// always works.
+export const REACH_SLACK = 1.2;
 export const INTERP_DELAY_MS = 100; // how far in the past remote players are drawn
 export const MAX_REWIND_MS = 400; // lag-compensation limit
 // Players further away than this are not sent to a client at all (team-mates

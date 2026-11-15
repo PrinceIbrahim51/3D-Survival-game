@@ -197,14 +197,27 @@ export class Hud {
     if (text) this.set('downedtext', 'text', text);
   }
 
-  // Touch-only action button next to the crosshair (drive, get out, revive).
-  setUseButton(label) {
-    const key = label || '';
-    if (this.cache.useBtn === key) return;
-    this.cache.useBtn = key;
-    const el = $('t-use');
+  // Touch-only action buttons beside the thumb cluster. Each shows a verb and
+  // what it applies to; a null label hides the button.
+  setTouchAction(id, label, name) {
+    const key = label ? label + '|' + (name || '') : '';
+    if (this.cache[id] === key) return;
+    this.cache[id] = key;
+    const el = $(id);
     el.classList.toggle('hidden', !label);
-    if (label) el.textContent = label;
+    if (!label) return;
+    el.firstElementChild.textContent = label;
+    el.lastElementChild.textContent = name || '';
+  }
+
+  // DRIVE / RIDE / EXIT / REVIVE.
+  setUseButton(label, name) {
+    this.setTouchAction('t-use', label, name);
+  }
+
+  // TAKE, or SWAP when both weapon slots are full.
+  setTakeButton(label, name) {
+    this.setTouchAction('t-pickup', label, name);
   }
 
   setCrosshair(gap, visible) {
@@ -230,8 +243,6 @@ export class Hud {
     if (this.cache.prompt === cacheKey) return;
     this.cache.prompt = cacheKey;
     el.classList.toggle('hidden', !text);
-    const pick = $('t-pickup');
-    if (pick) pick.classList.toggle('hidden', !text || key === 'E');
     if (!text) return;
     el.textContent = '';
     if (key) {
@@ -258,6 +269,7 @@ export class Hud {
     this.set('spectate', 'hidden', !name);
     this.set('bottom', 'hidden', !!name);
     this.set('weapons', 'hidden', !!name);
+    document.body.classList.toggle('spec', !!name);
     if (name) this.set('specname', 'text', name);
   }
 

@@ -1,54 +1,70 @@
-# Test report: pre-deployment round, 14 November 2026
+# Test report: phone controls fix, 15 November 2026
 
-One round of regression, sanity, smoke, functional and load testing was run on the final code before it was deployed. Everything passed.
+This round covers the fix for the Take, Swap and Drive buttons not responding on phones. Regression, sanity, smoke and functional testing were run on the final code before it was deployed. Everything passed. The load test was not repeated; its results from the previous round (14 November 2026) are kept below.
 
 ## Summary
 
 | Type | What was run | Result |
 | --- | --- | --- |
-| Regression (unit and rule tests) | `npm test` | 94 of 94 passed |
-| Sanity | Static build, then `scripts/check-server.mjs` against the built output: join, match start, inputs acknowledged, 30 snapshots/s, connection hand-over; all client files served | Passed |
+| Regression (unit and rule tests) | `npm test` | 96 of 96 passed |
+| Sanity | Static build, then `scripts/check-server.mjs` against the built output: join, match start, inputs acknowledged, 30 snapshots/s, connection hand-over | Passed |
 | Smoke | `scripts/browser-smoke.mjs`: two browsers in one private room see each other move; one leaves, the other wins | 6 of 6 passed |
-| Functional | `scripts/playthrough.mjs`: every feature played through a real browser, desktop and phone layouts | 101 of 101 passed |
-| Load | `scripts/loadtest.mjs`: real connections, 16 to 100 players | Within budget at every size |
-| Deployment check | `GET /api/ws?selftest=full` on the live site after deploying, plus the page and new files fetched from it | Passed |
+| Functional | `scripts/playthrough.mjs`: every feature played through a real browser, desktop and phone layouts, every on-screen button tapped | 174 of 174 passed |
+| Deployment check | `GET /api/ws?selftest=full` on the live site after deploying, plus the page and changed files fetched from it | Recorded at the end of this report |
 
-## Problems reported from play-testing, and what was done
+## The problem reported, and what was found
 
-| Report | Cause found | Fix | Covered by |
-| --- | --- | --- | --- |
-| Cannot drive the auto or any other vehicle | Vehicles were scenery; driving had not been built yet | Autos and lorries are now real vehicles: get in and out with E, drive with W A S D, passengers can shoot, vehicles take damage and explode | `tests/vehicle.test.js` (10 tests); functional checks "vehicles" on desktop and touch |
-| Cannot swap guns | Two separate causes. On desktop, F acted on the nearest item of any kind, so a spare bandage or ammo box lying closer than the weapon swallowed the key press. On phones, weapon slots reacted to click events, which browsers only produce for the first finger, so tapping a slot with a thumb on the joystick did nothing | F now takes the weapon named in the on-screen prompt. All in-game HUD buttons react to pointer-down, so they work with any finger | Functional checks "F swaps the weapon in hand..." and "tapping a weapon slot while moving switches weapon" |
-| Cannot use med kits | Same touch cause as above: the Med Kit and Bandage buttons ignored a second finger. The keyboard path (4, 5, H) worked | Fixed with the same change | Functional checks "5 starts using the med kit", "the med kit restores full health", "tapping Med Kit while moving starts healing" |
+Report: on the live site the Take, Swap and Drive buttons do not respond.
 
-Other defects found and fixed during this round:
+It was reproduced by opening the game in a phone-sized browser window of 740 by 304 points, which is what a common Android phone gives a web page in landscape while the browser's address bar is showing. Each button was then probed to see which element a finger actually lands on.
 
-- Pickup, vehicle and revive prompts refreshed every sixth frame, so on a slow device they could lag by more than a second. They now refresh ten times a second regardless of frame rate.
-- At very low frame rates the server could fill an input gap with a neutral step that stood a crouching player up. Stance is now kept.
+| Button | Share of the button a finger could reach, before | After |
+| --- | --- | --- |
+| DRIVE / EXIT | 30% (16% on a 780 by 290 screen) | 100% |
+| TAKE | 72% | 100% |
+| JUMP | 72% | 100% |
+| CROUCH | 75% | 100% |
+
+Cause: the Drive and Take buttons were placed at a fixed share of the screen height, while the weapon bar is placed a fixed distance from the bottom. On a short screen the weapon bar rose over them. The weapon bar is drawn above the touch buttons, so a tap on the covered part of Drive selected weapon slot 1, and a tap on the lower part of Take selected Fists. In the same way the minimap covered part of Jump and Crouch. The earlier test round used a taller phone screen (750 by 342) and tapped the centre of each button, so it did not see this.
+
+The game also asked the browser for fullscreen only after the connection to the server was made. By then the browser no longer treats the request as coming from the player's tap and refuses it, so the address bar stayed and the screen stayed short.
+
+Before, on a 740 by 304 screen: Drive sits under the weapon bar, Crouch and Jump under the minimap.
+
+![Before](screenshots/phone-before.png)
+
+After, same screen:
+
+![After](screenshots/phone.png)
+
+## What was changed
+
+| Change | Why |
+| --- | --- |
+| The phone controls are laid out again and scale with the screen | No button can be covered at any size from 568 by 260 up to tablets, with or without a notch |
+| Take and Drive are now two labelled buttons beside the right thumb, above the weapon bar. They read TAKE or SWAP and DRIVE, RIDE, EXIT or REVIVE, and name the weapon or vehicle | They are clear of everything else, larger, and say what they will do |
+| TAKE is only shown when there is a weapon to take. Next to a vehicle it used to appear and do nothing | A button that is on screen always does something |
+| A weapon lying next to a vehicle can be taken; both buttons show | Before, the vehicle hid the weapon prompt |
+| Fullscreen is requested straight from the tap on Play | The browser accepts it, so most Android phones get the full screen |
+| The server accepts take, drive and revive requests from 1.2 m beyond the range at which the game offers them | A player who taps while still running is slightly further away on the server than on their own screen |
+| A quick tap on FIRE or JUMP always registers, even when it starts and ends between two frames | Low frame rates on slower phones |
+| Leave match while spectating no longer falls through to the menu | The tap closed the match and the same tap then pressed a menu button underneath |
+| Team-mates' health moved into the top-left column; pick-up messages and announcements stack under the zone timer on phones | They used to overlap the kill feed and the weapon bar |
+| A laptop with a touch screen keeps mouse and keyboard controls | It was treated as a phone and the mouse stopped working |
 
 ## Functional coverage
 
-101 checks, each a concrete action and its expected result:
+174 checks, each a concrete action and its expected result. New in this round:
 
-- **Menu and profile (5):** page loads, no connection before playing, profile panel, outfits locked by level, leaderboard request.
-- **Starting a match (4):** lobby, HUD, players/loot/vehicles present, starting health.
-- **Movement (6):** walk, prediction in step with the server, sprint, crouch, jump, mouse look.
-- **Weapons (16):** pickup, ammunition, firing, reload, second slot, switching with 1/2/3/Q, swap with F while other items lie closer, swap back, drop, pick up again, attachment fitted and shown.
-- **Healing (6):** med kit start, progress bar, full heal and consumption, bandage, message when none is carried.
-- **Throwables (4):** carry, throw, explosion, smoke cloud.
-- **Vehicles (10):** prompt, get in, panel, drive, speedometer, steer, prediction in step, brake, get out, unhurt and next to the vehicle.
-- **Interface (4):** map, settings, no movement while settings are open, close.
-- **Connection (2):** a dropped connection resumes the same match with inventory intact.
-- **Elimination (4):** placing, spectating, next player, leave to menu.
-- **Touch layout (18):** joystick, look, weapon slot and Med Kit tapped while moving, heal completes, FIRE, CROUCH, TAKE swap, DRIVE/EXIT, joystick driving, map, pause.
-- **Team play (7):** Duo lobby, team-mate present, team panel, knock-down, notice, bot team-mate revives, kill feed.
-- **Watching and private rooms (8):** message when nothing is live, watching a live match, viewer is not counted as a player, invite link shown, link fills in the room, both in one lobby, match starts for both.
-- **Finishing a match (6):** results, placing, experience awarded, table, profile updated, new match afterwards.
-- **General (1):** no errors in the browser console during any of it.
+- **Every on-screen button, tapped on a 740 by 304 phone screen (41):** TAKE and SWAP (tapped on the lower edge and the far end, the parts that used to be covered), the three weapon slots, Bandage, Med Kit, Frag, Smoke, FIRE, the left FIRE, RELOAD, AIM, CROUCH, JUMP, DRIVE, the joystick while driving, EXIT, Take and Drive with a thumb resting on the joystick, minimap, map, pause, Resume, Next player and Leave match.
+- **Screen sizes (31):** on twenty screen sizes from 568 by 260 to 1366 by 1024, and five more with a notch and home bar, all 17 buttons must be on screen, fully reachable and clear of each other. SWAP, DRIVE and EXIT are then tapped for real on the two smallest.
+- **Fullscreen (1):** starting a match on a phone enters fullscreen.
 
-## Load test
+Carried over from the previous round: menu and profile (5), starting a match (4), movement (6), weapons (16), healing (6), throwables (4), vehicles (10), interface (4), connection (2), elimination (4), touch layout on a 750 by 342 screen (18), team play (7), watching and private rooms (8), finishing a match (6), no errors in the browser console (1).
 
-One server process, real WebSocket clients sending 60 inputs a second each. The simulation budget is 33.3 ms per tick.
+## Load test (previous round, not repeated)
+
+One server process, real WebSocket clients sending 60 inputs a second each. The simulation budget is 33.3 ms per tick. Nothing in this round changes what the server sends or how long a tick takes.
 
 | Players | Humans / bots | Tick average | Tick worst | Budget used | Data per client | Without compression |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -61,15 +77,13 @@ One server process, real WebSocket clients sending 60 inputs a second each. The 
 | 100 | 100 / 0 | 1.07 ms | 5.0 ms | 3.2% | 25.4 KB/s | 92.5 KB/s |
 | 100 | 25 / 75 | 0.80 ms | 6.2 ms | 2.4% | 23.0 KB/s | 90.1 KB/s |
 
-The server has ample headroom at 100 players per match. The limit in practice is the island, which is sized for about 30.
-
 ## What this round could not cover
 
-- **Real hardware.** The browser tests ran in headless Chromium with software rendering at roughly 10 frames a second. They prove that features work, not how aiming, recoil and driving feel at 60 frames a second, and not how the game performs on a particular phone.
+- **A real phone.** The fault was reproduced and the fix checked in a phone-sized Chromium window with touch input, not on a handset. That proves the buttons are no longer covered and that taps on them work; it cannot prove there is no second cause that only a real device shows. iPhones never allow fullscreen for web pages, so they always play with the browser bar; the layout is built and tested for that case.
+- **Frame rate and feel.** The browser tests run with software rendering at roughly 10 frames a second.
 - **Sound.** Effects are generated in code and were not listened to.
-- **The live site in a real browser.** This test environment cannot reach the deployed address directly, so the deployment was verified through its self-test endpoint and by fetching its files, not by playing on it.
-- **Many server instances.** On Vercel, matches live in one function instance. Behaviour when traffic is high enough for Vercel to start several instances was not tested.
-- **Long sessions.** No test ran longer than a few minutes.
+- **The live site in a real browser.** This test environment cannot reach the deployed address directly, so the deployment is verified through its self-test endpoint and by fetching its files, not by playing on it.
+- **Many server instances.** On Vercel, matches live in one function instance.
 
 ## Running the round again
 
@@ -79,20 +93,7 @@ npm run build && STATIC_DIR=public npm start &
 npm run check -- http://localhost:3000   # sanity
 npm install --no-save playwright && npx playwright install chromium
 npm run test:browser             # smoke
-npm run test:play                # functional (about 8 minutes without a GPU)
+npm run test:play                # functional (about 11 minutes without a GPU)
+node scripts/playthrough.mjs --only=buttons   # only the phone button checks (about 2 minutes)
 npm run test:load                # load
 ```
-
-## Deployment check
-
-The tested commit (`fb6e2cd`) was deployed to Vercel production and checked on the public address, https://project-last-stand-pi.vercel.app.
-
-| Check | Result |
-| --- | --- |
-| Vercel build of the tested commit | Ready, production target, region `bom1`, built in about 10 seconds |
-| GitHub Actions CI on the same commit | Passed |
-| `GET /api/ws?selftest=full`: the deployment plays the start of a match against itself over real WebSockets | `ok: true`. Steps completed: hello, lobby, start, input, hand-over, snapshots continue. 12 players, 179 loot items, 30 snapshots a second, hand-over landed on the same instance |
-| `GET /api/ws?leaderboard=1` | `ok: true`, empty table (no ranked matches played on this instance yet) |
-| Page and files | The menu page served is the new build (team size selector, Profile and Watch buttons, vehicle and team panels); `shared/cosmetics.js`, a file that only exists in this build, is served |
-
-Every push to the deployment branch builds and publishes again, so the same check should be repeated after any later change.

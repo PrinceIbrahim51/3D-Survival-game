@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/match.js';
 import { mulberry32 } from '../shared/rng.js';
-import { BTN, INPUT_DT, TICK_RATE, SPRINT_SPEED, INTERACT_RADIUS, RELEVANCY_RADIUS } from '../shared/constants.js';
+import { BTN, INPUT_DT, TICK_RATE, SPRINT_SPEED, INTERACT_RADIUS, REACH_SLACK, RELEVANCY_RADIUS } from '../shared/constants.js';
 import { WEAPONS, THROW, ATT, magSize } from '../shared/items.js';
 import { FIELDS } from '../shared/world.js';
 
@@ -154,12 +154,23 @@ test('two players grabbing the same item: only one gets it', () => {
 test('pickups out of reach are refused', () => {
   const { m, clients } = startMatch(2);
   const p = clients[0].player;
-  const it = m.addLoot('medkit', p.s.x + INTERACT_RADIUS + 1, p.s.y, p.s.z, 1);
+  const it = m.addLoot('medkit', p.s.x + INTERACT_RADIUS + REACH_SLACK + 0.5, p.s.y, p.s.z, 1);
   m.onAction(clients[0], { a: 'pickup', id: it.id });
   m.onAction(clients[0], { a: 'pickup', id: 999999 });
   m.onAction(clients[0], { a: 'pickup', id: 'abc' });
   assert.equal(p.inv.medkit, 0);
   assert.equal(m.loot.has(it.id), true);
+});
+
+test('a take request from the edge of the prompt range is accepted', () => {
+  // The player's own screen runs slightly ahead of the server, so an item the
+  // game offers at the very edge of reach is a little further away here.
+  const { m, clients } = startMatch(2);
+  const p = clients[0].player;
+  const it = m.addLoot('shotgun', p.s.x + INTERACT_RADIUS + REACH_SLACK - 0.2, p.s.y, p.s.z, 5);
+  m.onAction(clients[0], { a: 'pickup', id: it.id });
+  assert.equal(p.inv.weapons[0].kind, 'shotgun');
+  assert.equal(m.loot.has(it.id), false);
 });
 
 test('walking over loot picks it up and a death drops everything', () => {

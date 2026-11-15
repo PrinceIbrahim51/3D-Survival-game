@@ -8,7 +8,7 @@ import {
   downedInput,
 } from '../shared/physics.js';
 import {
-  TICK_DT, TICK_MS, INPUT_DT, BTN, BTN_MASK, PF, MAX_HP, PICKUP_RADIUS, INTERACT_RADIUS,
+  TICK_DT, TICK_MS, INPUT_DT, BTN, BTN_MASK, PF, MAX_HP, PICKUP_RADIUS, INTERACT_RADIUS, REACH_SLACK,
   MAX_REWIND_MS, CHUTE_ALTITUDE, CHUTE_FALL, eyeHeight, dirFromAngles,
   DOWN_HP, BLEED_SECONDS, REVIVE_SECONDS, REVIVE_HP, REVIVE_RANGE, RELEVANCY_RADIUS,
 } from '../shared/constants.js';
@@ -399,14 +399,14 @@ export class Match {
       for (const q of this.teams.get(p.team)) {
         if (q === p || !q.alive || !q.downed) continue;
         const d2 = (q.s.x - p.s.x) ** 2 + (q.s.z - p.s.z) ** 2;
-        if (d2 <= REVIVE_RANGE * REVIVE_RANGE && Math.abs(q.s.y - p.s.y) < 2) {
+        if (d2 <= (REVIVE_RANGE + REACH_SLACK) ** 2 && Math.abs(q.s.y - p.s.y) < 2) {
           this.startRevive(p, q);
           return;
         }
       }
     }
     let best = null;
-    let bestD = ENTER_RADIUS * ENTER_RADIUS;
+    let bestD = (ENTER_RADIUS + REACH_SLACK) ** 2;
     for (const v of this.vehicles.values()) {
       if (v.dead || !v.seats.includes(null) || Math.abs(v.s.y - p.s.y) > 2.5) continue;
       // Distance to the nearer of the two body circles, so long vehicles can
@@ -556,7 +556,7 @@ export class Match {
   updateRevive(p, inp) {
     const r = p.reviving;
     const q = r.target;
-    const far = (q.s.x - p.s.x) ** 2 + (q.s.z - p.s.z) ** 2 > (REVIVE_RANGE + 0.5) ** 2;
+    const far = (q.s.x - p.s.x) ** 2 + (q.s.z - p.s.z) ** 2 > (REVIVE_RANGE + REACH_SLACK + 0.5) ** 2;
     if (!q.alive || !q.downed || far || (inp.b & BTN.FIRE)) {
       p.reviving = null;
       return;
@@ -758,7 +758,8 @@ export class Match {
         if (!it || p.s.chute || p.veh) return;
         const dx = it.x - p.s.x;
         const dz = it.z - p.s.z;
-        if (dx * dx + dz * dz > INTERACT_RADIUS * INTERACT_RADIUS || Math.abs(it.y - p.s.y) > 2.5) return;
+        const reach = INTERACT_RADIUS + REACH_SLACK;
+        if (dx * dx + dz * dz > reach * reach || Math.abs(it.y - p.s.y) > 2.5) return;
         this.doPickup(p, it, false);
         break;
       }
