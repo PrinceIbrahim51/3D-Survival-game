@@ -77,6 +77,17 @@ async function openPage(base, { touch = false, viewport = null, query = '', labe
 
 const sleep = (page, ms) => page.waitForTimeout(ms);
 
+// Driving state as the player sees it: the vehicle, and how far (in degrees)
+// the camera points away from where the vehicle is heading.
+const driveState = (page) => page.evaluate(() => {
+  const g = window.__pls.game;
+  const v = g.myVeh;
+  if (!v) return null;
+  const d = v.yaw - window.__pls.input.yaw;
+  return { x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, off: Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180 / Math.PI, kmh: document.getElementById('vehspeed').textContent };
+});
+const angleBetween = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * 180 / Math.PI;
+
 // For every in-game button: how much of it a finger can actually reach. A
 // point counts only if the button itself is the top element there, so a
 // button hidden under another one, or hanging off the screen, is caught.
@@ -169,8 +180,13 @@ if (wants('desktop')) {
 
   area = 'movement';
   let a = await page.g(() => ({ x: window.__pls.game.s.x, z: window.__pls.game.s.z }));
+  // Ground speed, read while the key is held: timing-independent, unlike
+  // distance covered in a fixed wall-clock time on a slow test machine.
+  const groundSpeed = () => page.g(() => Math.hypot(window.__pls.game.s.vx, window.__pls.game.s.vz));
   await page.keyboard.down('KeyW');
-  await sleep(page, 1200);
+  await sleep(page, 900);
+  const walkSpeed = await groundSpeed();
+  await sleep(page, 300);
   await page.keyboard.up('KeyW');
   let b = await page.g(() => ({ x: window.__pls.game.s.x, z: window.__pls.game.s.z, corr: window.__pls.game.corr.length() }));
   const walked = Math.hypot(b.x - a.x, b.z - a.z);
@@ -178,11 +194,13 @@ if (wants('desktop')) {
   check('prediction matches the server (no rubber-banding)', b.corr < 0.05, b.corr);
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await sleep(page, 1200);
+  await sleep(page, 900);
+  const sprintSpeed = await groundSpeed();
+  await sleep(page, 300);
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
   a = await page.g(() => ({ x: window.__pls.game.s.x, z: window.__pls.game.s.z }));
-  check('Shift sprints faster than walking', Math.hypot(a.x - b.x, a.z - b.z) > walked * 1.2, Math.hypot(a.x - b.x, a.z - b.z));
+  check('Shift sprints faster than walking', sprintSpeed > walkSpeed * 1.2 && Math.hypot(a.x - b.x, a.z - b.z) > 3, [walkSpeed, sprintSpeed]);
   await page.keyboard.press('KeyC');
   await sleep(page, 400);
   check('C crouches', await page.g(() => window.__pls.game.s.crouch));
@@ -315,20 +333,58 @@ if (wants('desktop')) {
   check('E gets in behind the wheel', st.veh && st.veh[1] === 0, st.veh);
   await sleep(page, 400);
   check('the vehicle panel is shown', await page.isVisible('#vehinfo'));
+  check('the camera starts behind the vehicle', (await driveState(page)).off < 5, await driveState(page));
+  check('the driver does not see the weapon bar', !(await page.isVisible('#weapons')));
+  a = await driveState(page);
+  await page.keyboard.down('KeyS');
+  await sleep(page, 1500);
+  b = await driveState(page);
+  await page.keyboard.up('KeyS');
+  check('S from a standstill reverses', b.speed < -3 && Math.hypot(b.x - a.x, b.z - a.z) > 3, b);
+  check('the speed panel shows R while reversing', /^R \d+/.test(b.kmh), b.kmh);
+  await sleep(page, 1500);
   a = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z, yaw: window.__pls.game.myVeh.yaw }));
   await page.keyboard.down('KeyW');
   await sleep(page, 2200);
   b = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z, speed: window.__pls.game.myVeh.speed, kmh: document.getElementById('vehspeed').textContent }));
   check('W drives it forward', Math.hypot(b.x - a.x, b.z - a.z) > 8, b);
   check('the speedometer shows the speed', Number(b.kmh) > 10, b.kmh);
-  await page.keyboard.down('KeyD');
-  await sleep(page, 600);
-  await page.keyboard.up('KeyD');
+  // Still on the straight road: brake hard from speed and keep holding S.
   await page.keyboard.up('KeyW');
+  a = await driveState(page);
+  await page.keyboard.down('KeyS');
+  await sleep(page, 2600);
+  b = await driveState(page);
+  await page.keyboard.up('KeyS');
+  check('S while driving forward brakes, then reverses', a.speed > 5 && b.speed < -3, [a.speed, b.speed]);
+  await page.keyboard.down('KeyA');
+  await page.keyboard.down('KeyS');
+  await sleep(page, 1200);
+  const rev = await driveState(page);
+  await page.keyboard.up('KeyS');
+  await page.keyboard.up('KeyA');
+  check('steering works while reversing', angleBetween(rev.yaw, b.yaw) > 15, [b.yaw, rev.yaw]);
+  await page.keyboard.down('Space');
+  await sleep(page, 900);
+  await page.keyboard.up('Space');
+  // Back onto the straight road, so the turn below does not depend on where
+  // the reversing above happened to leave the auto.
+  await page.dbg({ park: [-27.6, 12, 1.5708] });
+  await sleep(page, 700);
+  a = await driveState(page);
+  await page.keyboard.down('KeyW');
+  await sleep(page, 1600);
+  await page.keyboard.down('KeyD');
+  await sleep(page, 900);
+  await page.keyboard.up('KeyD');
   const turned = await page.g(() => ({ yaw: window.__pls.game.myVeh.yaw, corr: window.__pls.game.vcorr.length() }));
-  await page.shot('desktop-driving');
-  check('D steers', Math.abs(turned.yaw - a.yaw) > 0.15, turned);
+  check('D steers', angleBetween(turned.yaw, a.yaw) > 20, turned);
   check('driving stays in step with the server', turned.corr < 0.6, turned.corr);
+  await sleep(page, 900);
+  await page.keyboard.up('KeyW');
+  const follow = await driveState(page);
+  await page.shot('desktop-driving');
+  check('after the turn the camera has swung round behind the vehicle', follow.off < 12, follow);
   await page.keyboard.down('Space');
   await sleep(page, 1500);
   await page.keyboard.up('Space');
@@ -466,13 +522,44 @@ if (wants('touch')) {
   await page.tap('#t-use');
   await sleep(page, 700);
   check('DRIVE gets in', !!(await page.st()).veh);
-  a = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
-  await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
-  await touch('touchMove', [{ x: sx, y: sy - 50, id: 1 }]);
-  await sleep(page, 2000);
-  await touch('touchEnd', []);
-  b = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
+  check('at the wheel only BRAKE and EXIT are shown on the right', await page.g(() => ['t-fire', 't-fire2', 't-ads', 't-reload', 't-crouch'].every((id) => document.getElementById(id).offsetWidth === 0)
+    && document.getElementById('t-jump').textContent === 'BRAKE'));
+  const stickFor = async (dx, dy, ms) => {
+    await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
+    await touch('touchMove', [{ x: sx + dx, y: sy + dy, id: 1 }]);
+    await sleep(page, ms);
+    const r = await driveState(page);
+    await touch('touchEnd', []);
+    return r;
+  };
+  a = await driveState(page);
+  b = await stickFor(0, 45, 1500);
+  check('pulling the stick back from a standstill reverses', b.speed < -3 && Math.hypot(b.x - a.x, b.z - a.z) > 3, b);
+  await sleep(page, 1200);
+  a = await driveState(page);
+  b = await stickFor(0, -50, 2000);
   check('the joystick drives the vehicle', Math.hypot(b.x - a.x, b.z - a.z) > 6, Math.hypot(b.x - a.x, b.z - a.z));
+  a = b;
+  b = await stickFor(-50, 0, 1000);
+  check('the stick pushed straight left turns left and keeps the speed', angleBetween(b.yaw, a.yaw) > 30 && b.speed > 10, { turned: angleBetween(b.yaw, a.yaw), speed: b.speed });
+  b = await stickFor(0, -50, 900);
+  check('the camera follows the vehicle round the turn', b.off < 12, b.off);
+  const brake = await page.locator('#t-jump').boundingBox();
+  await touch('touchStart', [{ x: brake.x + brake.width / 2, y: brake.y + brake.height / 2, id: 4 }]);
+  await sleep(page, 1500);
+  b = await driveState(page);
+  await touch('touchEnd', []);
+  check('BRAKE stops the vehicle', Math.abs(b.speed) < 0.5, b.speed);
+  // A thumb resting near the bottom edge can only pull the stick a little way.
+  await touch('touchStart', [{ x: sx, y: vp.height - 22, id: 1 }]);
+  await touch('touchMove', [{ x: sx, y: vp.height - 1, id: 1 }]);
+  await sleep(page, 1600);
+  b = await driveState(page);
+  await touch('touchEnd', []);
+  check('a short pull back from low on the screen still reverses', b.speed < -2, b.speed);
+  await sleep(page, 1200);
+  a = await driveState(page);
+  b = await stickFor(0, -50, 2000);
   check('the button now says EXIT', (await page.textContent('#t-use b')) === 'EXIT');
   await page.shot('touch-driving');
   await sleep(page, 2500);
@@ -624,7 +711,13 @@ if (wants('buttons')) {
   let b = await page.g(() => ({ x: window.__pls.game.myVeh.x, z: window.__pls.game.myVeh.z }));
   check('the joystick drives the vehicle', Math.hypot(b.x - a.x, b.z - a.z) > 5, Math.hypot(b.x - a.x, b.z - a.z));
   await page.shot('buttons-driving');
-  await sleep(page, 2500);
+  // Stop before getting out, or the auto rolls on out of reach.
+  const bk = await spot('#t-jump');
+  await touch('touchStart', [{ ...bk, id: 9 }]);
+  await sleep(page, 1500);
+  await touch('touchEnd', []);
+  check('holding BRAKE stops the vehicle', Math.abs(await page.g(() => window.__pls.game.myVeh.speed)) < 0.5, await page.g(() => window.__pls.game.myVeh.speed));
+  await sleep(page, 300);
   await tap('#t-use', 0.88, 0.5);
   check('tapping the right end of EXIT gets out', !(await page.st()).veh);
 

@@ -1,7 +1,7 @@
 // Keyboard + mouse and touch input. Produces a movement vector, look angles,
 // held buttons and a queue of one-shot actions for the game to consume.
 
-import { BTN } from '/shared/constants.js';
+import { BTN, INPUT_DT } from '/shared/constants.js';
 
 const MOUSE_SENS = 0.0022;
 const TOUCH_SENS = 0.0052;
@@ -33,6 +33,9 @@ export class Input {
     this.mx = 0;
     this.mz = 0;
     this.lookScale = 1; // lowered by the game while aiming down sights
+    this.lookAt = 0; // when the player last turned the view themselves
+    this.driving = false; // set by the game while the player is at the wheel
+    this.steer = 0; // smoothed keyboard steering
     this.actions = [];
     this.keys = new Set();
     this.fire = false;
@@ -40,11 +43,13 @@ export class Input {
     this.crouch = false;
     this.jump = false;
     this.sprint = false;
-    this.reloadUntil = 0;
-    // A quick tap can start and end between two frames. Fire and jump stay
-    // "held" for a moment after touch-down so every tap is acted on.
-    this.fireUntil = 0;
-    this.jumpUntil = 0;
+    // One-shot presses (a quick tap on RELOAD, FIRE or JUMP) are held for a
+    // number of input commands rather than a length of time: on a slow device
+    // a whole batch of commands can be built after a short window has already
+    // passed, and the press would be lost.
+    this.reloadTicks = 0;
+    this.fireTicks = 0;
+    this.jumpTicks = 0;
     this.mouseDown = false;
     this.locked = false;
     this.spectating = false; // dead: cursor stays free, drag to look around
@@ -62,6 +67,7 @@ export class Input {
   }
 
   applyLook(dx, dy, sens) {
+    if (dx || dy) this.lookAt = performance.now();
     const k = sens * this.settings.sens * this.lookScale;
     this.yaw -= dx * k;
     this.pitch -= dy * k * (this.settings.invert ? -1 : 1);
@@ -100,7 +106,7 @@ export class Input {
         case 'KeyC': this.crouch = !this.crouch; break;
         case 'KeyN': this.act('next'); break;
         case 'Space': if (this.spectating) this.act('next'); break;
-        case 'KeyR': this.reloadUntil = performance.now() + 150; break;
+        case 'KeyR': this.reloadTicks = 8; break;
         case 'Escape': this.act('pause'); break;
         default:
       }
@@ -232,7 +238,7 @@ export class Input {
     const fireBtn = $('t-fire');
     const fireDown = (el) => () => {
       this.fire = true;
-      this.fireUntil = performance.now() + 90;
+      this.fireTicks = 5;
       el.classList.add('on');
     };
     const fireUp = (el) => () => {
@@ -245,7 +251,7 @@ export class Input {
     const jump = $('t-jump');
     lookPad(jump, () => {
       this.jump = true;
-      this.jumpUntil = performance.now() + 120;
+      this.jumpTicks = 7;
       jump.classList.add('on');
     }, () => {
       this.jump = false;
@@ -273,7 +279,7 @@ export class Input {
       this.crouch = !this.crouch;
       el.classList.toggle('on', this.crouch);
     });
-    tap('t-reload', () => { this.reloadUntil = performance.now() + 150; });
+    tap('t-reload', () => { this.reloadTicks = 8; });
     tap('t-pickup', () => this.act('pickup'));
     tap('t-use', () => this.act('use'));
   }
@@ -288,9 +294,13 @@ export class Input {
     this.ads = false;
     this.crouch = false;
     this.jump = false;
-    this.fireUntil = 0;
-    this.jumpUntil = 0;
+    this.fireTicks = 0;
+    this.jumpTicks = 0;
+    this.reloadTicks = 0;
     this.sprint = false;
+    this.driving = false;
+    this.steer = 0;
+    this.lookAt = 0;
     this.keys.clear();
     this.actions.length = 0;
     for (const id of ['t-ads', 't-crouch']) {
@@ -316,18 +326,48 @@ export class Input {
     if (this.stick.id !== null) {
       mx = this.stick.x;
       mz = -this.stick.y;
+      if (this.driving) {
+        // At the wheel the stick is wheel and pedal in one: pushed any way
+        // but back it drives, and its sideways part steers. Pulled back, it
+        // brakes and then reverses. So a thumb pushed straight left turns
+        // left without losing speed.
+        // Full throttle comes well before the edge of the stick, so a thumb
+        // resting low on the screen can still reverse at full speed.
+        const len = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
+        if (len < 0.15) {
+          mx = 0;
+          mz = 0;
+        } else {
+          const back = this.stick.y > 0.5 * len;
+          const pedal = Math.min(1, len / 0.6);
+          mz = back ? -pedal : pedal;
+          mx = Math.max(-1, Math.min(1, this.stick.x / 0.85));
+        }
+      }
+      this.steer = mx;
+    } else if (this.driving) {
+      // Keys steer gradually, so a tap is a nudge and holding is a full turn.
+      const target = mx;
+      const rate = target === 0 || target * this.steer < 0 ? 8 : 5;
+      const step = rate * INPUT_DT;
+      this.steer = this.steer < target ? Math.min(target, this.steer + step) : Math.max(target, this.steer - step);
+      mx = this.steer;
+    } else {
+      this.steer = 0;
     }
     // Rounded so the exact same numbers are used for prediction and sent to the server.
     this.mx = Math.round(mx * 1000) / 1000;
     this.mz = Math.round(mz * 1000) / 1000;
     let b = 0;
-    const now = performance.now();
-    if (k.has('Space') || this.jump || now < this.jumpUntil) b |= BTN.JUMP;
+    if (k.has('Space') || this.jump || this.jumpTicks > 0) b |= BTN.JUMP;
     if (k.has('ShiftLeft') || k.has('ShiftRight') || this.sprint) b |= BTN.SPRINT;
     if (this.crouch || k.has('ControlLeft')) b |= BTN.CROUCH;
     if (this.ads) b |= BTN.ADS;
-    if (this.fire || now < this.fireUntil) b |= BTN.FIRE;
-    if (k.has('KeyR') || now < this.reloadUntil) b |= BTN.RELOAD;
+    if (this.fire || this.fireTicks > 0) b |= BTN.FIRE;
+    if (k.has('KeyR') || this.reloadTicks > 0) b |= BTN.RELOAD;
+    if (this.fireTicks > 0) this.fireTicks--;
+    if (this.jumpTicks > 0) this.jumpTicks--;
+    if (this.reloadTicks > 0) this.reloadTicks--;
     return b;
   }
 }

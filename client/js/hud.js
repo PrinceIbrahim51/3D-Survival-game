@@ -183,12 +183,12 @@ export class Hud {
     }
   }
 
-  // info: null, or { name, kmh, hp }.
+  // info: null, or { name, kmh, hp, rev }.
   setVehicle(info) {
     this.set('vehinfo', 'hidden', !info);
     if (!info) return;
     this.set('vehname', 'text', info.name);
-    this.set('vehspeed', 'text', String(info.kmh));
+    this.set('vehspeed', 'text', (info.rev ? 'R ' : '') + info.kmh);
     this.set('vehbar', 'width', info.hp + '%');
   }
 
@@ -208,6 +208,14 @@ export class Hud {
     if (!label) return;
     el.firstElementChild.textContent = label;
     el.lastElementChild.textContent = name || '';
+  }
+
+  // At the wheel the phone controls change: no weapons, JUMP becomes BRAKE.
+  setDriving(on) {
+    if (this.cache.driving === on) return;
+    this.cache.driving = on;
+    document.body.classList.toggle('driving', on);
+    $('t-jump').textContent = on ? 'BRAKE' : 'JUMP';
   }
 
   // DRIVE / RIDE / EXIT / REVIVE.

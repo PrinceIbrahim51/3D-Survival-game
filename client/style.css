@@ -337,6 +337,12 @@ body.touch #spectate button small { display: none; }
    the screen is busiest. Neither button ever moves, so a tap cannot miss. */
 #t-use { bottom: calc(max(118px * var(--ts), 116px) + var(--safe-b)); background: rgba(43, 196, 180, 0.92); color: #06231f; }
 #t-pickup { bottom: calc(max(118px * var(--ts), 116px) + 54px * var(--ts) + var(--safe-b)); background: rgba(255, 155, 33, 0.92); color: #23160a; }
+/* At the wheel: the driver cannot shoot, so the weapon controls make way for
+   a big BRAKE (the handbrake) where FIRE was, and the view of the road. */
+body.driving #t-fire, body.driving #t-fire2, body.driving #t-ads, body.driving #t-reload, body.driving #t-crouch { display: none; }
+body.driving #t-jump { right: calc(22px * var(--ts) + var(--safe-r)); bottom: calc(46px * var(--ts) + var(--safe-b)); width: calc(80px * var(--ts)); height: calc(80px * var(--ts)); font-size: max(10px, calc(13px * var(--ts))); background: rgba(200, 60, 40, 0.5); }
+body.driving #t-jump.on { background: rgba(255, 110, 60, 0.8); }
+body.driving #weapons { display: none; }
 /* Watching after being eliminated: only looking around is left. */
 body.spec #touch .tbtn, body.spec #touch .tact, body.spec #stick { display: none; }
 

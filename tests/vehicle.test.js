@@ -45,6 +45,19 @@ test('steering turns the vehicle only while it moves', () => {
   assert.ok(v.x > FX + 0.3, 'and carries it to the right');
 });
 
+test('a full turn of the wheel at top speed is a curve, not a spin', () => {
+  const def = VEHICLES.auto;
+  const rate = (speed) => {
+    const v = makeVehicleState(FX, world.heightAt(FX, FZ), FZ, 0);
+    v.speed = speed;
+    stepVehicle(world, def, v, { mx: 1, mz: speed > 0 ? 1 : -1, b: 0 }, INPUT_DT);
+    return Math.abs(v.yaw) / INPUT_DT;
+  };
+  assert.ok(rate(def.maxSpeed) < rate(6), 'turns more gently at top speed than at moderate speed');
+  assert.ok(rate(def.maxSpeed) <= def.turn * 0.66, `top-speed turn rate ${rate(def.maxSpeed).toFixed(2)} rad/s`);
+  assert.ok(rate(-def.reverse) > 0.5, 'still turns while reversing');
+});
+
 test('walls stop vehicles, and the crash is reported', () => {
   const def = VEHICLES.auto;
   const wall = world.boxes.find((b) => b.k === 'compound' && b.x1 - b.x0 > 10 && b.z1 - b.z0 < 1);

@@ -807,6 +807,16 @@ export class Match {
       p.s.vx = p.s.vy = p.s.vz = 0;
       p.s.chute = false;
     }
+    if (Array.isArray(msg.park) && msg.park.every(Number.isFinite) && p.veh) {
+      // Put the vehicle the player is in at a known spot, standing still.
+      const v = p.veh;
+      v.s.x = msg.park[0];
+      v.s.z = msg.park[1];
+      v.s.y = this.world.heightAt(v.s.x, v.s.z);
+      if (msg.park.length > 2) v.s.yaw = msg.park[2];
+      v.s.speed = 0;
+      v.dirty = this.tick;
+    }
     if (msg.calm) for (const q of this.players.values()) if (q.ai) q.ai.passive = true;
     if (Number.isFinite(msg.hurt)) this.damage(p, msg.hurt, null, 'zone', false);
     if (msg.veh) {

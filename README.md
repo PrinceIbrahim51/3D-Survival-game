@@ -47,7 +47,7 @@ Players who enter a lobby together are put on the same team.
 
 1. You start under a parachute. Steer toward buildings: that is where most gear is.
 2. Walk over items to pick them up. Weapons need a free slot; press **F** to swap the weapon in your hand for one on the ground.
-3. Autos and lorries parked around the island can be driven. Press **E** next to one; the first person in drives, the rest ride and can shoot.
+3. Autos and lorries parked around the island can be driven. Press **E** next to one; the first person in drives, the rest ride and can shoot. **W** drives forward, **S** brakes and then reverses, **A** / **D** steer and **Space** is the handbrake. On a phone, push the stick the way you want to go: forward to drive, sideways to steer, pull it back to brake and reverse. The camera swings in behind the vehicle on its own a moment after you stop looking around.
 4. A timer at the top shows when the safe zone closes. The white dashed circle on the map is the next safe zone; outside the purple wall you lose health, faster each phase.
 5. In Duo and Squad, running out of health knocks you down instead of eliminating you while a team-mate is still standing. A team-mate can revive you by holding position next to you after pressing **E**; otherwise you bleed out in 35 seconds.
 6. The last player or team alive wins. After you are eliminated you can spectate.
@@ -56,12 +56,13 @@ Players who enter a lobby together are put on the same team.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Move / drive | W A S D | Left thumb stick (push far forward to sprint) |
+| Move | W A S D | Left thumb stick (push far forward to sprint) |
+| Drive | W forward, S brake then reverse, A / D steer | Stick: forward drives, sideways steers, pull back brakes then reverses |
 | Look | Mouse (click the game once to capture it) | Drag on the right half of the screen |
 | Fire | Left click | FIRE buttons |
 | Aim down sights / scope | Hold right click | AIM (toggle) |
 | Sprint | Shift | Push the stick far forward |
-| Jump, climb a ledge, handbrake | Space (hold at a ledge to climb) | JUMP |
+| Jump, climb a ledge, handbrake | Space (hold at a ledge to climb) | JUMP (reads BRAKE while driving) |
 | Crouch | C (toggle) or left Ctrl (hold) | CROUCH (toggle) |
 | Reload | R | RELOAD |
 | Switch weapon | 1, 2, 3, Q or mouse wheel | Tap a weapon slot |
@@ -204,8 +205,8 @@ A match takes about five minutes with the default zone schedule ([`shared/zone.j
 
 | Command | What it covers |
 | --- | --- |
-| `npm test` | 96 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
-| `npm run test:play` | Functional play-through in a real browser: 174 checks across menus, movement, weapons, healing, throwables, vehicles, team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
+| `npm test` | 97 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
+| `npm run test:play` | Functional play-through in a real browser: 188 checks across menus, movement, weapons, healing, throwables, vehicles (driving with keyboard and with touch), team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
 | `npm run test:browser` | Smoke test: two browser tabs in one match see each other move; one leaves and the other wins. |
 | `npm run check -- <url>` | Checks any running server from outside: join, start, inputs, snapshots, connection hand-over. |
 | `npm run test:load` | Load test with real connections for 16, 32, 50 and 100 players. |

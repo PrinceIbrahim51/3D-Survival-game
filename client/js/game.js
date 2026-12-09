@@ -23,6 +23,7 @@ import { Effects } from './effects.js';
 import { causeText } from './hud.js';
 
 const BASE_FOV = 68;
+const VEHICLE_PITCH = -0.2; // looking slightly down at the road from behind a vehicle
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 const v3 = new THREE.Vector3();
@@ -140,6 +141,7 @@ export class Game {
     this.input.reset(start.spawn[3]);
     this.hud.setTeam([]);
     this.hud.setVehicle(null);
+    this.hud.setDriving(false);
     this.hud.setDowned(null);
     this.hud.setUseButton(null);
     this.hud.setTakeButton(null);
@@ -342,8 +344,22 @@ export class Game {
         this.corr.set(0, 0, 0);
         this.pending.length = 0;
       }
+      const entering = veh && !this.myVeh;
       this.myVeh = veh;
       this.mySeat = seat;
+      this.hud.setDriving(!!(veh && seat === 0));
+      if (entering) {
+        // Start looking the way the vehicle points.
+        this.input.yaw = veh.yaw;
+        this.input.pitch = VEHICLE_PITCH;
+        this.input.lookAt = 0;
+      }
+      if (veh && seat === 0 && !this.driveHint) {
+        this.driveHint = true;
+        this.hud.announce(this.input.touch
+          ? 'Push the stick to drive and steer. Pull it back to brake and reverse'
+          : 'W / S drive and reverse, A / D steer, Space brakes', 4200);
+      }
       if (veh && seat === 0) {
         // Took the wheel: start predicting from where the vehicle is drawn.
         this.vs.x = veh.x; this.vs.y = veh.y; this.vs.z = veh.z; this.vs.yaw = veh.yaw; this.vs.speed = veh.speed;
@@ -535,6 +551,8 @@ export class Game {
       this.alive = false;
       this.input.spectating = true;
       this.input.fire = false;
+      this.input.driving = false;
+      this.hud.setDriving(false);
       this.input.unlock();
       this.me.dead = 0.001;
       this.lastDeathPos.copy(this.pos);
@@ -594,6 +612,7 @@ export class Game {
 
   tickInput() {
     const input = this.input;
+    input.driving = !!(this.myVeh && this.mySeat === 0 && this.alive);
     const b = input.sample();
     const yaw = round5(input.yaw);
     const pitch = round5(input.pitch);
@@ -959,6 +978,7 @@ export class Game {
   updateCamera(dt) {
     const input = this.input;
     const cam = this.camera;
+    if (this.alive && this.myVeh) this.followVehicle(dt);
     const yaw = input.yaw;
     const pitch = input.pitch;
     const dir = dirFromAngles(yaw, pitch, this.camDir);
@@ -1160,7 +1180,7 @@ export class Game {
       hud.setUseButton(touch ? useLabel : null, useName);
       hud.setTakeButton(touch && showIt ? (full ? 'SWAP' : 'TAKE') : null, showIt ? ITEMS[it.kind].name : '');
       hud.setVehicle(this.myVeh && this.alive
-        ? { name: this.myVeh.def.name, kmh: Math.round(Math.abs(this.myVeh.speed) * 3.6), hp: this.myVeh.hp }
+        ? { name: this.myVeh.def.name, kmh: Math.round(Math.abs(this.myVeh.speed) * 3.6), hp: this.myVeh.hp, rev: this.myVeh.speed < -0.3 }
         : null);
     }
 
@@ -1210,6 +1230,26 @@ export class Game {
     return best;
   }
 
+  // In a vehicle the view swings round behind it on its own, unless the
+  // player has just looked around (then it waits a moment) or, as a
+  // passenger, is aiming or shooting.
+  followVehicle(dt) {
+    const input = this.input;
+    const v = this.myVeh;
+    const driver = this.mySeat === 0;
+    if (!driver && (input.ads || input.fire)) return;
+    if (performance.now() - input.lookAt < (driver ? 750 : 1600)) return;
+    const speed = Math.abs(v.speed);
+    const rate = (driver ? 1.4 : 0.8) + 3 * Math.min(1, speed / 10);
+    const k = Math.min(1, dt * rate);
+    let d = v.yaw - input.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    input.yaw += d * k;
+    if (input.yaw > Math.PI) input.yaw -= Math.PI * 2;
+    else if (input.yaw < -Math.PI) input.yaw += Math.PI * 2;
+    input.pitch += (VEHICLE_PITCH - input.pitch) * k;
+  }
+
   dispose() {
     this.app.scene.remove(this.root);
     this.root.traverse((o) => {
@@ -1219,6 +1259,7 @@ export class Game {
     this.hud.setUseButton(null);
     this.hud.setTakeButton(null);
     this.hud.setVehicle(null);
+    this.hud.setDriving(false);
     this.hud.setDowned(null);
     this.hud.setTeam([]);
     this.hud.stopProgress();

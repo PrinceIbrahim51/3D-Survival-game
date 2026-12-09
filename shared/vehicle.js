@@ -9,12 +9,12 @@ import { BTN, WORLD_HALF, WORLD_MARGIN, SEA_LEVEL } from './constants.js';
 // behind its centre.
 export const VEHICLES = {
   auto: {
-    name: 'Auto', seats: 3, maxSpeed: 15, reverse: 5, accel: 9, brake: 22, turn: 1.9,
+    name: 'Auto', seats: 3, maxSpeed: 15, reverse: 6, accel: 9, brake: 22, turn: 1.9,
     radius: 0.8, offset: 0.62, height: 1.75, hp: 350, cam: 6.2,
     seatPos: [[0.45, 0, 0.5], [-0.6, -0.32, 0.55], [-0.6, 0.32, 0.55]],
   },
   lorry: {
-    name: 'Lorry', seats: 2, maxSpeed: 12.5, reverse: 4, accel: 5.5, brake: 16, turn: 1.15,
+    name: 'Lorry', seats: 2, maxSpeed: 12.5, reverse: 4.5, accel: 5.5, brake: 16, turn: 1.15,
     radius: 1.3, offset: 1.85, height: 2.9, hp: 900, cam: 9.5,
     seatPos: [[2.3, -0.5, 1.25], [2.3, 0.5, 1.25]],
   },
@@ -87,9 +87,13 @@ export function stepVehicle(world, def, v, inp, dt) {
   if (v.speed > max) v.speed = approach(v.speed, max, 14 * dt);
 
   // Steering needs motion; it flips when reversing, like a real vehicle.
+  // It also eases off towards top speed so a full turn of the wheel at speed
+  // is a curve, not a spin.
   let grip = v.speed / 5;
   if (grip > 1) grip = 1; else if (grip < -1) grip = -1;
-  v.yaw -= steer * def.turn * grip * dt;
+  let fast = (v.speed < 0 ? -v.speed : v.speed) / def.maxSpeed;
+  if (fast > 1) fast = 1;
+  v.yaw -= steer * def.turn * grip * (1 - 0.35 * fast) * dt;
   if (v.yaw > Math.PI) v.yaw -= Math.PI * 2; else if (v.yaw < -Math.PI) v.yaw += Math.PI * 2;
 
   const fx = -Math.sin(v.yaw);
