@@ -124,3 +124,13 @@ npm run test:play                # functional (about 12 minutes without a GPU)
 node scripts/playthrough.mjs --only=buttons   # only the phone button checks (about 2 minutes)
 npm run test:load                # load
 ```
+
+## Deployment check
+
+Commit `eb92482` was deployed to production on Vercel (deployment `dpl_53C7mudxtKUgaTFxerovR2WyE55F`, region bom1) and was ready about 10 seconds after the build started. It serves https://project-last-stand-pi.vercel.app.
+
+| Check on the live site | Result |
+| --- | --- |
+| `GET /api/ws?selftest=full`: a WebSocket client joins, a 12-player match starts, inputs are acknowledged, snapshots arrive, a second connection takes over | `ok: true`, 30 snapshots a second, 12 players, 183 loot items, the hand-over reached the same instance |
+| `/shared/vehicle.js` | The new version: auto reverse 6 m/s, lorry 4.5 m/s, steering eases at top speed |
+| `/js/hud.js` | The new version: `setDriving` (BRAKE label) and R in the speed panel when reversing |
