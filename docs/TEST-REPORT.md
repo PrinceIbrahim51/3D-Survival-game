@@ -52,7 +52,13 @@ Each hero is one mesh (plus its hat and gun), so the number of draw calls fell t
 
 ### Deployment check
 
-Recorded after deploying.
+Commits `242354f` and `757354d` were deployed to production on Vercel (deployment `dpl_4MXc4xYoHsRGkCzNeFB5sjjkzUYH`, region bom1), ready about 9 seconds after the build started. It serves https://project-last-stand-pi.vercel.app.
+
+| Check on the live site | Result |
+| --- | --- |
+| `GET /api/ws?selftest=full`: a WebSocket client joins, a 12-player match starts, inputs are acknowledged, snapshots arrive, a second connection takes over | `ok: true`, 30 snapshots a second, 12 players, 181 loot items, the hand-over reached the same instance |
+| `/js/locker.js` | Served: the new hero picker |
+| `/shared/cosmetics.js` | The new version: eight heroes, the Signature outfit last, bots spread over the whole roster, hero choices checked by the server |
 
 ## Bug hunt round, 26 December 2026
 This round set out to find bugs by playing the game, not by reading reports. Bots played 380 whole matches on the real server code. A script checked each one for errors, broken numbers, players falling out of the world, matches that never end, and players stuck in one place. In a real browser, a script played match after match in one page while watching memory and errors. Finally, the full functional run tapped every button and played every feature. Ten bugs were found and fixed. Each fix has a test that fails on the old code. Regression, sanity, smoke, functional and load testing were then run on the final code before it was deployed.
