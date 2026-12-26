@@ -4,9 +4,13 @@
 import { WORLD_SIZE, WORLD_HALF, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT } from '../shared/constants.js';
 
 const N = WORLD_SIZE; // cells per side (1 m each)
+// How far a straight-line check keeps from boxes: most of a body's width, not
+// all of it, so a body already touching a wall can still walk along it.
+const BODY = PLAYER_RADIUS * 0.75;
 
 export function buildNav(world) {
   const walk = new Uint8Array(N * N);
+  const floorY = new Float32Array(N * N); // height a bot stands at in each cell
   const tmp = [];
   const r = PLAYER_RADIUS + 0.05;
   for (let cz = 0; cz < N; cz++) {
@@ -25,6 +29,7 @@ export function buildNav(world) {
       for (const b of boxes) {
         if ((b.k === 'bridge' || b.k === 'pier') && x >= b.x0 + r && x <= b.x1 - r && z >= b.z0 && z <= b.z1) floor = b.y1;
       }
+      floorY[cz * N + cx] = floor;
       if (floor < -0.9) continue; // deep water: bots stay out
       let blocked = false;
       for (const b of boxes) {
@@ -57,9 +62,104 @@ export function buildNav(world) {
     }
   }
   const isWalkable = (x, z) => walk[cellOf(z) * N + cellOf(x)] === 1;
+  const floorAt = (x, z) => floorY[cellOf(z) * N + cellOf(x)];
+  const seg = [];
 
-  // Nearest walkable cell centre to (x, z), searching outward in rings.
-  function nearestWalkable(x, z, maxRing = 8) {
+  // True when something solid at standing height (feet at y) lies across the
+  // straight line between two points: a wall between a bot and a cell.
+  function segmentBlocked(x0, z0, x1, z1, y, margin = BODY) {
+    const boxes = world.queryBoxes(Math.min(x0, x1) - margin, Math.min(z0, z1) - margin, Math.max(x0, x1) + margin, Math.max(z0, z1) + margin, seg);
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    for (const b of boxes) {
+      if (b.y1 <= y + STEP_HEIGHT || b.y0 >= y + PLAYER_HEIGHT) continue;
+      // Slab test of the segment against the box footprint, grown by the
+      // margin (most of a body's width) so a route does not clip a post.
+      const bx0 = b.x0 - margin;
+      const bx1 = b.x1 + margin;
+      const bz0 = b.z0 - margin;
+      const bz1 = b.z1 + margin;
+      let t0 = 0;
+      let t1 = 1;
+      if (Math.abs(dx) < 1e-9) {
+        if (x0 < bx0 || x0 > bx1) continue;
+      } else {
+        let a = (bx0 - x0) / dx;
+        let c = (bx1 - x0) / dx;
+        if (a > c) [a, c] = [c, a];
+        t0 = Math.max(t0, a);
+        t1 = Math.min(t1, c);
+      }
+      if (Math.abs(dz) < 1e-9) {
+        if (z0 < bz0 || z0 > bz1) continue;
+      } else {
+        let a = (bz0 - z0) / dz;
+        let c = (bz1 - z0) / dz;
+        if (a > c) [a, c] = [c, a];
+        t0 = Math.max(t0, a);
+        t1 = Math.min(t1, c);
+      }
+      if (t0 <= t1) return true;
+    }
+    return false;
+  }
+
+  // True when nothing (a roof, an upper floor) covers the cell between its
+  // floor and height y: a bot up there can step off and land on it.
+  function openAbove(x, z, y) {
+    const f = floorAt(x, z);
+    const boxes = world.queryBoxes(x, z, x, z, seg);
+    for (const b of boxes) {
+      if (b.y0 > f + 0.5 && b.y0 < y + 0.5 && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) return false;
+    }
+    return true;
+  }
+
+  // For a bot standing on a roof or platform above the ground the grid
+  // describes: the nearest walkable open cell to step down onto, or null.
+  function wayDown(x, z, y, maxRing = 14) {
+    const cx = cellOf(x);
+    const cz = cellOf(z);
+    let best = null;
+    let bestD = Infinity;
+    for (let ring = 1; ring <= maxRing; ring++) {
+      for (let dz = -ring; dz <= ring; dz++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx < 0 || nz < 0 || nx >= N || nz >= N || !walk[nz * N + nx]) continue;
+          const px = nx - WORLD_HALF + 0.5;
+          const pz = nz - WORLD_HALF + 0.5;
+          if (!openAbove(px, pz, y)) continue;
+          const d = (px - x) * (px - x) + (pz - z) * (pz - z);
+          if (d < bestD) {
+            bestD = d;
+            best = [px, pz];
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  // Nearest walkable cell centre to (x, z), searching outward in rings. With
+  // y (the height of someone standing there), only cells they can walk to in
+  // a straight line count: a bot pressed against the inside of a wall must
+  // not start its route on the far side of that wall.
+  // Nearest walkable cell. Given the height y of someone standing there, only
+  // cells they can walk to in a straight line count: with room for their
+  // body if possible, else just not through a wall (a body squeezed into a
+  // doorway), else the nearest cell at all.
+  function nearestWalkable(x, z, maxRing = 8, y = null) {
+    if (y === null) return nearestCell(x, z, maxRing, null, 0);
+    let c = nearestCell(x, z, maxRing, y, BODY);
+    if (c === -1) c = nearestCell(x, z, maxRing, y, 0);
+    return c !== -1 ? c : nearestCell(x, z, maxRing, null, 0);
+  }
+
+  function nearestCell(x, z, maxRing, y, margin) {
     const cx = cellOf(x);
     const cz = cellOf(z);
     if (walk[cz * N + cx]) return cz * N + cx;
@@ -72,11 +172,13 @@ export function buildNav(world) {
           const nx = cx + dx;
           const nz = cz + dz;
           if (nx < 0 || nz < 0 || nx >= N || nz >= N || !walk[nz * N + nx]) continue;
-          const d = dx * dx + dz * dz;
-          if (d < bestD) {
-            bestD = d;
-            best = nz * N + nx;
-          }
+          const px = nx - WORLD_HALF + 0.5;
+          const pz = nz - WORLD_HALF + 0.5;
+          const d = (px - x) * (px - x) + (pz - z) * (pz - z);
+          if (d >= bestD) continue;
+          if (y !== null && segmentBlocked(x, z, px, pz, y, margin)) continue;
+          bestD = d;
+          best = nz * N + nx;
         }
       }
       if (best !== -1) return best;
@@ -146,9 +248,12 @@ export function buildNav(world) {
   const DZ = [0, 0, 1, -1, 1, -1, 1, -1];
   const COST = [1, 1, 1, 1, 1.4142, 1.4142, 1.4142, 1.4142];
 
-  // Returns an array of [x, z] waypoints from start to goal, or null.
-  function findPath(sx, sz, tx, tz, maxExpand = 9000) {
-    const start = nearestWalkable(sx, sz);
+  // Returns an array of [x, z] waypoints from start to goal, or null. sy, if
+  // given, is the height the walker stands at (see nearestWalkable).
+  function findPath(sx, sz, tx, tz, maxExpand = 9000, sy = null) {
+    // Swimming (below sea level), look further for a shore that can be
+    // reached: a pier deck beside the swimmer is walkable but too high to climb.
+    const start = nearestWalkable(sx, sz, sy !== null && sy < 0 ? 30 : 8, sy);
     const goal = nearestWalkable(tx, tz);
     if (start === -1 || goal === -1) return null;
     if (start === goal) return [[tx, tz]];
@@ -215,7 +320,7 @@ export function buildNav(world) {
     return path;
   }
 
-  return { walk, size: N, isWalkable, lineClear, findPath, nearestWalkable };
+  return { walk, size: N, isWalkable, floorAt, lineClear, findPath, nearestWalkable, segmentBlocked, openAbove, wayDown };
 }
 
 let cachedNav = null;

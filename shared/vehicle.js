@@ -65,8 +65,10 @@ export function vehicleCircles(def, v, out, i = 0) {
 }
 
 // Advances a vehicle by dt using input { mx: steer, mz: throttle, b: buttons }
-// (jump = handbrake). Returns the speed lost in a collision (0 if none).
-export function stepVehicle(world, def, v, inp, dt) {
+// (jump = handbrake). obstacles: optional collision circles of other vehicles
+// ({ x, z, r, y0, y1, owner }); circles whose owner is v itself are skipped.
+// Returns the speed lost in a collision (0 if none).
+export function stepVehicle(world, def, v, inp, dt, obstacles = null) {
   let thr = inp.mz;
   let steer = inp.mx;
   if (thr > 1) thr = 1; else if (thr < -1) thr = -1;
@@ -138,6 +140,31 @@ export function stepVehicle(world, def, v, inp, dt) {
         hit = true;
       }
       if (!pushed) break;
+    }
+    // Other vehicles are solid too.
+    if (obstacles) {
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        if (o.owner === v || o.y1 <= lo || o.y0 >= hi) continue;
+        const dx = cx - o.x;
+        const dz = cz - o.z;
+        const rr = R + o.r;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr) continue;
+        let ox;
+        let oz;
+        if (d2 > 1e-10) {
+          const d = Math.sqrt(d2);
+          ox = (dx / d) * (rr - d);
+          oz = (dz / d) * (rr - d);
+        } else {
+          ox = -fx * Math.sign(v.speed || 1) * rr;
+          oz = -fz * Math.sign(v.speed || 1) * rr;
+        }
+        cx += ox; cz += oz;
+        nx += ox; nz += oz;
+        hit = true;
+      }
     }
   }
   let lost = 0;

@@ -95,6 +95,46 @@ test('people on foot cannot walk through a vehicle', () => {
   assert.ok(free.z < v.z - 5, 'without the vehicle the way is clear');
 });
 
+test('vehicles cannot drive through each other', () => {
+  const def = VEHICLES.auto;
+  const parked = makeVehicleState(FX, world.heightAt(FX, FZ - 12), FZ - 12, Math.PI / 2);
+  const circles = [];
+  circles.length = vehicleCircles(def, parked, circles, 0);
+  for (const c of circles) c.owner = parked;
+  const v = makeVehicleState(FX, world.heightAt(FX, FZ), FZ, 0);
+  let lost = 0;
+  for (let i = 0; i < Math.round(3 / INPUT_DT); i++) lost = Math.max(lost, stepVehicle(world, def, v, { mx: 0, mz: 1, b: 0 }, INPUT_DT, circles));
+  assert.ok(lost > 3, `the crash is reported (${lost.toFixed(1)} m/s lost)`);
+  const mineNow = [];
+  mineNow.length = vehicleCircles(def, v, mineNow, 0);
+  let gap = Infinity;
+  for (const a of mineNow) for (const b of circles) gap = Math.min(gap, Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r);
+  assert.ok(gap > -0.01, `stopped against it, not inside it (overlap ${(-gap).toFixed(2)} m)`);
+  assert.ok(v.z > parked.z, 'and did not come out the other side');
+  // A vehicle's own circles never stop it.
+  const own = makeVehicleState(FX, world.heightAt(FX, FZ), FZ, 0);
+  const mine = [];
+  mine.length = vehicleCircles(def, own, mine, 0);
+  for (const c of mine) c.owner = own;
+  for (let i = 0; i < 60; i++) stepVehicle(world, def, own, { mx: 0, mz: 1, b: 0 }, INPUT_DT, mine);
+  assert.ok(own.z < FZ - 3, 'it drives off freely');
+});
+
+test('a vehicle left by its driver while moving brakes to a stop next to them', () => {
+  const { m, clients, players } = startMatch(2);
+  const [a] = players;
+  const v = parkNear(m, a, 'auto');
+  m.onAction(clients[0], { a: 'use' });
+  hold(m, clients[0], 2, { mz: 1 });
+  assert.ok(Math.abs(v.s.speed) > 12, `at speed (${v.s.speed.toFixed(1)} m/s)`);
+  m.onAction(clients[0], { a: 'use' });
+  assert.equal(a.veh, null);
+  for (let i = 0; i < 30; i++) m.step();
+  assert.ok(Math.abs(v.s.speed) < 0.05, `stopped within a second (${v.s.speed.toFixed(2)} m/s)`);
+  const d = Math.hypot(a.s.x - v.s.x, a.s.z - v.s.z);
+  assert.ok(d < ENTER_RADIUS + REACH_SLACK, `still within reach (${d.toFixed(1)} m)`);
+});
+
 test('getting in, driving and getting out', () => {
   const { m, clients, players } = startMatch(2);
   const [a, b] = players;

@@ -32,7 +32,8 @@ const MAX_QUEUE = 30;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-const NEUTRAL = { mx: 0, mz: 0, b: 0 };
+// A vehicle nobody is driving has its handbrake on.
+const PARKED = { mx: 0, mz: 0, b: BTN.JUMP };
 const seatTmp = {};
 const circleTmp = [];
 
@@ -368,7 +369,12 @@ export class Match {
 
   rebuildObstacles() {
     let i = 0;
-    for (const v of this.vehicles.values()) i = vehicleCircles(v.def, v.s, this.obstacles, i);
+    for (const v of this.vehicles.values()) {
+      const first = i;
+      i = vehicleCircles(v.def, v.s, this.obstacles, i);
+      // A vehicle does not collide with itself (see stepVehicle).
+      for (let k = first; k < i; k++) this.obstacles[k].owner = v.s;
+    }
     this.obstacles.length = i;
   }
 
@@ -503,9 +509,10 @@ export class Match {
     for (const v of this.vehicles.values()) {
       if (v.dead) continue;
       const driver = v.seats[0];
-      // A vehicle nobody is driving rolls to a stop.
+      // A vehicle nobody is driving (the driver got out or was shot) brakes
+      // to a stop instead of rolling on out of reach.
       if (!driver && Math.abs(v.s.speed) > 0.02) {
-        stepVehicle(this.world, v.def, v.s, NEUTRAL, TICK_DT);
+        stepVehicle(this.world, v.def, v.s, PARKED, TICK_DT, this.obstacles);
         v.dirty = this.tick;
       }
       for (const q of v.seats) if (q) this.seatPlayer(q);
@@ -860,7 +867,7 @@ export class Match {
     if (p.veh) {
       const v = p.veh;
       if (p.seat === 0 && !v.dead) {
-        const lost = stepVehicle(this.world, v.def, v.s, inp, dt);
+        const lost = stepVehicle(this.world, v.def, v.s, inp, dt, this.obstacles);
         v.dirty = this.tick;
         if (lost > 6) this.damageVehicle(v, (lost - 6) * 9, null); // hard crash
       }

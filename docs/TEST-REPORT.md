@@ -1,113 +1,98 @@
-# Test report: driving fix, 9 December 2026
+# Test report: bug hunt, 26 December 2026
 
-This round covers the report that vehicles cannot be driven backwards or turned, and a play-test of a whole match. Regression, sanity, smoke and functional testing were run on the final code before it was deployed. The load test was not repeated: nothing in this round changes what the server sends or how long a tick takes. Its results from 14 November 2026 are kept below.
+This round set out to find bugs by playing the game, not by reading reports. Bots played 380 whole matches on the real server code. A script checked each one for errors, broken numbers, players falling out of the world, matches that never end, and players stuck in one place. In a real browser, a script played match after match in one page while watching memory and errors. Finally, the full functional run tapped every button and played every feature. Ten bugs were found and fixed. Each fix has a test that fails on the old code. Regression, sanity, smoke, functional and load testing were then run on the final code before it was deployed.
 
 ## Summary
 
 | Type | What was run | Result |
 | --- | --- | --- |
-| Regression (unit and rule tests) | `npm test` | 97 of 97 passed |
+| Regression (unit and rule tests) | `npm test` | 105 of 105 passed (8 new) |
+| Simulation (new) | `npm run test:bots`: 380 bot-only matches, Solo 12, Duo 16, Squad 24 and Solo 50 | No problems (before the fixes: 181 stuck bots) |
 | Sanity | Static build, then `scripts/check-server.mjs` against the built output: join, match start, inputs acknowledged, 30 snapshots/s, connection hand-over | Passed |
 | Smoke | `scripts/browser-smoke.mjs`: two browsers in one private room see each other move; one leaves, the other wins | 6 of 6 passed |
 | Functional | `scripts/playthrough.mjs`: every feature played through a real browser, desktop and phone layouts, every on-screen button tapped | 188 of 188 passed |
-| Deployment check | `GET /api/ws?selftest=full` on the live site after deploying, plus the page and changed files fetched from it | Recorded at the end of this report |
+| Memory (new, scripted) | Four practice matches in a row in one browser page: shooting, a grenade, driving, then dying and leaving to the menu | No growth after the fix (see below) |
+| Load | `scripts/loadtest.mjs`: 16 to 100 players on one server | 100 players use 4.1% of the tick budget |
+| Deployment check | `GET /api/ws?selftest=full` on the live site after deploying, plus changed files fetched from it | Recorded at the end of this report |
 
-## The problem reported, and what was found
+## Bugs found and fixed
 
-Report: a vehicle cannot be driven backwards or turned.
+| # | What a player would see | Cause | Fix |
+| ---: | --- | --- | --- |
+| 1 | Bots standing against the inside of a house wall, running on the spot until the zone killed them. This was the most common fault: most of the stuck bots before the fixes | A bot pressed against a wall planned its route from the nearest open cell of the map, which was often the cell on the other side of the wall | Routes start from a cell the bot can walk to in a straight line, with room for its body |
+| 2 | Bots that parachuted onto a flat roof stayed up there all match | The bots' map only knows the ground, so from a roof every route started below them | Bots aim for open ground when they parachute, and a bot that finds itself on a roof or platform walks off the nearest edge first |
+| 3 | One house could not be entered by anyone, so its loot was out of reach | In buildings 10 m or wider, the inner wall ran straight through the middle of a door in the north or south wall and split it into two gaps too narrow to walk through. On this map that sealed the house at x 82 to 92, z 70 to 78 | The door is placed beside the inner wall. Nothing else on the map moves |
+| 4 | Bots at the edge of the safe zone turning back and forth on the spot | When the zone was about to close, a bot on its edge switched every half second between "go into the zone" and "fetch that item", which lay outside the next zone | A bot heading into the zone keeps going until it is well inside it, and ignores loot that is outside the next zone |
+| 5 | In Duo and Squad, a bot team-mate landing in another town, too far away to revive you | Each bot picked its own landing spot, and bots were pushed at least 40 m apart from each other. A team-mate only came to revive from 45 m away, and a downed player lasts 35 s | Bot team-mates follow the team's leader down (the human if there is one) and land beside them. They come to revive from up to 90 m |
+| 6 | Bots that landed in the sea next to the pier swam against it for the rest of the match | The pier deck is 3.2 m above a swimmer, too high to climb, but it was the nearest walkable place. Also the parachute only steered to within 2 m of its target, which on a 4 m wide pier can mean the water | A swimmer looks up to 30 m around for a shore it can reach, and parachutes steer to within 0.6 m |
+| 7 | The game getting slower and slower over a long session, worst on phones | Every match left all its 3D models in graphics memory when the player went back to the menu. After four matches 315 geometries were held instead of 33 | Leaving a match frees all of its models, materials and textures |
+| 8 | Vehicles driving straight through each other | Vehicles were solid to people but not to other vehicles | Vehicles are solid to each other. A hard crash into another vehicle damages the vehicle that crashed, as a crash into a wall does |
+| 9 | Getting out of a moving vehicle (or being shot out of it) left it rolling on, sometimes out of reach | A vehicle without a driver coasted to a stop | A vehicle without a driver brakes to a stop |
+| 10 | Your own character filling the screen when you stand with your back to a wall | The camera is pulled in when a wall is behind you, and ended up inside the character's head | Your own character is hidden while the camera is that close (as it already was when using a scope) |
 
-A script drove the auto in a real browser, once with the keyboard and once with touch on a 740 by 340 phone screen, and measured where the vehicle went and where the camera pointed.
+## Bot matches before and after
 
-The vehicle physics were not broken: holding S or pulling the stick back did reverse, and A and D did steer. 68 simulated runs into walls, trees and water never left a vehicle stuck. What made driving feel broken was this:
+The same 380 matches (same seeds) on the code before and after the fixes. A bot counts as stuck if it was trying to go somewhere but stayed within 2.5 m of the same spot for 30 s while on its feet and not healing or reviving.
 
-| What the player saw | Measured before |
-| --- | --- |
-| The camera did not follow the vehicle. After a turn the player was looking at the side or the front of the auto, so W seemed to drive it sideways or towards the camera, and the controls felt reversed | After 1.2 s of W and A the auto pointed 138 degrees away from the camera. The camera never moved on its own |
-| Steering was all or nothing and as sharp at top speed as at low speed, so the auto turned very quickly and was easy to crash | 1.2 s of W and A at full speed turned it 138 degrees; the next test found it stopped against an obstacle at 0.1 m/s |
-| On a phone, pushing the stick sideways took the throttle away, so the auto slowed down while turning | Stick straight left: speed fell from 15 to 9.6 m/s in 1.2 s |
-| Reversing was slow and nothing showed it was happening | 5 m/s (18 km/h) backwards, and the speed panel showed the same number going forwards and backwards |
-| On a phone, a thumb resting low on the screen could only pull the stick a third of the way back | Reverse pedal at one third |
-| On a phone the handbrake was the JUMP button, and FIRE, AIM, RELOAD and CROUCH stayed on screen while driving | |
+| Mode | Matches | Stuck bots before | Stuck bots after | Match length before | Match length after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Solo, 12 players | 200 | 85 | 0 | 143 s | 95 s |
+| Duo, 16 players | 100 | 36 | 0 | 141 s | 104 s |
+| Squad, 24 players | 60 | 40 | 0 | 146 s | 121 s |
+| Solo, 50 players | 20 | 20 | 0 | 160 s | 124 s |
 
-## What was changed
+In both versions there were no errors, no broken numbers, nobody fell out of the world and every match ended with a winner. Matches are shorter now because stuck bots no longer drag them out to the last circle.
 
-| Change | Why |
-| --- | --- |
-| The camera swings in behind the vehicle on its own, 0.75 s after the driver stops moving the view (1.6 s for passengers, and never while a passenger is aiming or firing). Getting in puts the camera behind the vehicle straight away | The view and the controls always agree: W goes away from the camera, A and D turn left and right on screen |
-| With the keyboard the wheel turns in over about a fifth of a second and returns to centre faster, instead of jumping to full lock | A tap makes a small correction, holding makes a full turn |
-| Steering is softer at speed: at top speed a full turn of the wheel is a curve, about a third less sharp than before. It still works while reversing | The auto no longer spins out when turning at speed |
-| On a phone the stick works as a wheel and pedals: push it any way except back to drive, sideways to steer, pull it back to brake and then reverse. Full pedal is reached at 60% of the stick's reach | Steering keeps the speed up, and a thumb low on the screen still gets full reverse |
-| At the wheel on a phone only the stick, a large BRAKE button and EXIT are shown. Passengers keep FIRE, AIM and the other buttons, because they can shoot | Clear controls for driving, nothing to press by mistake |
-| The weapon bar is hidden for the driver on all devices | The driver cannot use weapons |
-| Reversing is faster: the auto reverses at 22 km/h (was 18), the lorry at 16 km/h | Backing out of a dead end no longer feels stuck |
-| The speed panel shows R and the speed while reversing | You can see you are going backwards |
-| The first time a player drives, a short message explains the controls, for keyboard or touch | |
-| A quick tap of R, FIRE or JUMP now lasts a fixed number of game ticks instead of a fixed number of milliseconds | Found while testing: on a slow device a quick R tap could end before the game read it, and the reload did not start |
+A separate Duo test knocks the human player down as soon as both team-mates have landed. On the old code, in 60 such matches the bot team-mate revived them 58 times; in the other two it had landed about 100 m away. On the new code it revived them in 100 matches out of 100.
 
-## Measured after the fix
+## Memory over several matches
 
-Same script, same spot on the map:
+Four practice matches were played in a row in one page, with shooting, a grenade and driving in each, then dying and leaving to the menu. Counted after each return to the menu:
 
-| Test | Before | After |
-| --- | --- | --- |
-| Keyboard: W and A for 1.2 s at full speed | Turned 138 degrees, camera 138 degrees off | Turned 81 degrees, camera 10 degrees off, then 0 degrees 0.8 s later |
-| Keyboard: S and D while reversing, 1.5 s | Turned, camera did not follow | Turned 135 degrees, camera 18 degrees off and catching up |
-| Keyboard: S from a standstill, 1.5 s | 5.8 m back at 5 m/s | 6.8 m back at 6 m/s |
-| Phone: stick straight left for 1.2 s | Slowed to 9.6 m/s while turning, camera did not follow | Kept 15 m/s, turned 86 degrees, camera 12 degrees off |
-| Phone: BRAKE held for 1.5 s from 15 m/s | No BRAKE button | Stopped |
-| Phone: speed panel while reversing | 18 | R 22 |
-| Phone: thumb 20 px from the bottom edge pulled down | One third reverse pedal | Full reverse |
+| | Menu at start | After match 1 | After match 2 | After match 3 | After match 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Geometries held, before the fix | 33 | 117 | 211 | 263 | 315 |
+| Geometries held, after the fix | 33 | 33 | 33 | 33 | 33 |
+| Textures held, before / after | 2 / 2 | 3 / 2 | 4 / 2 | 5 / 2 | 6 / 2 |
 
-Before, keyboard: after turning left the camera still looks down the road while the auto points off to the side.
+Screenshots from the first and third match look the same, so nothing that the next match needs is lost. There were no errors in the browser console.
 
-![Before, keyboard](screenshots/driving-before.png)
+## New tests
 
-After, same turn: the camera has swung round behind the auto, and the weapon bar is hidden for the driver.
-
-![After, keyboard](screenshots/driving.png)
-
-Before, phone: the driver sees JUMP, FIRE, AIM, RELOAD and CROUCH and the weapon bar.
-
-![Before, phone](screenshots/phone-driving-before.png)
-
-After, phone, at 54 km/h in the middle of a left turn: only the stick, BRAKE and EXIT, and the camera behind the auto.
-
-![After, phone](screenshots/phone-driving.png)
-
-## Play-test of a whole match
-
-A full solo match was played in a desktop browser by a script that steers the parachute to a town, looks for weapons, fights and keeps to the safe zone. It landed after 10 s, saw the first opponent within 75 m after 7 s, found its first weapon (a sniper rifle) after 37 s and was eliminated after 52 s, placing 5th of 12 with one elimination. There were no errors in the browser console. Bots also played through several matches on their own. What was learnt from this is listed as suggestions in the hand-over, not as faults.
+- **Vehicles (2):** a vehicle driven at a parked one stops against it, and the crash is reported; a vehicle left by its driver at speed stops within a second, still within reach.
+- **Bots and navigation (6):** every loot spot on the ground can be walked to by bots; a bot pressed against the inside of any wall starts its route on its own side; from every flat roof there is a way down to open ground; a bot in the sea beside the pier swims for the shore, not for the deck; bot team-mates land beside their human and revive them (including the two matches that failed before); 16 whole bot matches with no bot stuck.
+- **Simulation script:** `npm run test:bots` plays the 380 matches above in under a minute.
 
 ## Functional coverage
 
-188 checks, each a concrete action and its expected result. New in this round:
+188 checks, each a concrete action and its expected result. They cover menu and profile (5), starting a match (4), movement (6), weapons (16), healing (6), throwables (4), vehicles (10), driving with the keyboard (7), driving on a phone (7), interface (4), connection (2), elimination (4), touch layout (18), every on-screen button on a 740 by 304 phone screen (41), screen sizes (31), fullscreen (1), team play (7), watching and private rooms (8), finishing a match (6) and no errors in the browser console (1).
 
-- **Driving with the keyboard (7):** the camera starts behind the vehicle; the driver does not see the weapon bar; S from a standstill reverses; the speed panel shows R while reversing; S while driving forward brakes and then reverses; steering works while reversing; after the turn the camera has swung round behind the vehicle. The existing "D steers" check now asks for a turn of at least 20 degrees, up from 9.
-- **Driving on a phone (7):** at the wheel only BRAKE and EXIT are shown on the right; pulling the stick back from a standstill reverses; the stick pushed straight left turns left and keeps the speed; the camera follows the vehicle round the turn; BRAKE stops the vehicle; a short pull back from low on the screen still reverses; on a 740 by 304 screen, holding BRAKE stops the auto before getting out.
+The first full run on the fixed code stopped on two checks, and both were looked into:
 
-The first two full runs each stopped on a check that depended on test timing rather than on the game, and three checks were changed. "Shift sprints faster than walking" now compares the walking and sprinting speed read while the key is held, instead of the distance covered in 1.2 s of wall-clock time, which varies with the frame rate. "D steers" now starts from a fixed spot on the road (a debug-only server command puts the vehicle there), instead of from wherever the reversing test before it left the auto; in that run it had backed into the trees. In the phone button test the auto now reaches full speed, because the stick gives full pedal sooner, and the test tapped EXIT while the auto was still rolling at about 22 km/h, so the auto rolled out of reach of the next step. The test now holds BRAKE before getting out, as a player would, and checks that BRAKE stops the auto. The final run, below, was a single uninterrupted run of every section on the final code.
+- **Phone driving: reversing from a standstill.** The auto starts facing wherever the player looks, so it started at a slight angle and reversed into a lorry parked 5 m behind it. Before this round it would have driven through the lorry. The game was right; the check now starts the auto square on the road, as the keyboard driving checks already did.
+- **Team play: the bot team-mate revives the player.** In that run the bot team-mate had landed far from the player. This was bug 5 above, which was already there before this round. It is fixed, and the second full run, below, passed every check.
 
-Carried over from the previous round: menu and profile (5), starting a match (4), movement (6), weapons (16), healing (6), throwables (4), vehicles (10), interface (4), connection (2), elimination (4), touch layout (18), every on-screen button on a 740 by 304 phone screen (41), screen sizes (31), fullscreen (1), team play (7), watching and private rooms (8), finishing a match (6), no errors in the browser console (1).
+## Load test
 
-## Load test (previous round, not repeated)
-
-One server process, real WebSocket clients sending 60 inputs a second each. The simulation budget is 33.3 ms per tick. Nothing in this round changes what the server sends or how long a tick takes.
+One server process, real WebSocket clients sending 60 inputs a second each. The simulation budget is 33.3 ms per tick.
 
 | Players | Humans / bots | Tick average | Tick worst | Budget used | Data per client | Without compression |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| 16 | 16 / 0 | 0.40 ms | 2.8 ms | 1.2% | 5.6 KB/s | 19.6 KB/s |
-| 16 | 4 / 12 | 0.32 ms | 3.2 ms | 1.0% | 4.6 KB/s | 17.6 KB/s |
-| 32 | 32 / 0 | 0.39 ms | 2.8 ms | 1.2% | 9.3 KB/s | 33.1 KB/s |
-| 32 | 8 / 24 | 0.43 ms | 4.4 ms | 1.3% | 8.3 KB/s | 32.8 KB/s |
-| 50 | 50 / 0 | 0.56 ms | 1.5 ms | 1.7% | 12.3 KB/s | 45.2 KB/s |
-| 50 | 13 / 37 | 0.47 ms | 4.2 ms | 1.4% | 11.8 KB/s | 48.4 KB/s |
-| 100 | 100 / 0 | 1.07 ms | 5.0 ms | 3.2% | 25.4 KB/s | 92.5 KB/s |
-| 100 | 25 / 75 | 0.80 ms | 6.2 ms | 2.4% | 23.0 KB/s | 90.1 KB/s |
+| 16 | 16 / 0 | 0.54 ms | 2.5 ms | 1.6% | 5.6 KB/s | 18.8 KB/s |
+| 16 | 4 / 12 | 0.40 ms | 2.4 ms | 1.2% | 5.5 KB/s | 19.6 KB/s |
+| 32 | 32 / 0 | 0.55 ms | 1.0 ms | 1.7% | 9.6 KB/s | 33.8 KB/s |
+| 32 | 8 / 24 | 0.57 ms | 4.3 ms | 1.7% | 8.7 KB/s | 32.4 KB/s |
+| 50 | 50 / 0 | 0.75 ms | 2.0 ms | 2.3% | 13.3 KB/s | 49.1 KB/s |
+| 50 | 13 / 37 | 0.63 ms | 2.0 ms | 1.9% | 12.7 KB/s | 48.2 KB/s |
+| 100 | 100 / 0 | 1.38 ms | 3.4 ms | 4.1% | 24.5 KB/s | 90.5 KB/s |
+| 100 | 25 / 75 | 0.87 ms | 4.8 ms | 2.6% | 25.1 KB/s | 92.5 KB/s |
+
+The new bot and vehicle code costs nothing noticeable: the figures are in line with the previous load test (14 November 2026), and the worst tick at 100 players is 4.8 ms of the 33.3 ms available.
 
 ## What this round could not cover
 
-- **A real phone.** Driving was measured in a phone-sized Chromium window with touch input, not on a handset. iPhones never allow fullscreen for web pages, so they always play with the browser bar; the layout is built and tested for that case.
-- **Frame rate and feel.** The browser tests run with software rendering at roughly 10 frames a second. How the new steering and camera feel at 60 frames a second, with a real thumb on a real stick, has to be judged by playing.
+- **A real phone.** Phone layouts were tested in a phone-sized Chromium window with touch input, not on a handset. iPhones never allow fullscreen for web pages, so they always play with the browser bar; the layout is built and tested for that case.
+- **Frame rate and feel.** The browser tests run with software rendering at roughly 10 frames a second. How the game feels at 60 frames a second has to be judged by playing.
 - **Sound.** Effects are generated in code and were not listened to.
 - **The live site in a real browser.** This test environment cannot reach the deployed address directly, so the deployment is verified through its self-test endpoint and by fetching its files, not by playing on it.
 - **Many server instances.** On Vercel, matches live in one function instance.
@@ -116,6 +101,7 @@ One server process, real WebSocket clients sending 60 inputs a second each. The 
 
 ```bash
 npm test                         # regression
+npm run test:bots                # simulation: 380 bot matches, under a minute
 npm run build && STATIC_DIR=public npm start &
 npm run check -- http://localhost:3000   # sanity
 npm install --no-save playwright && npx playwright install chromium
@@ -127,10 +113,4 @@ npm run test:load                # load
 
 ## Deployment check
 
-Commit `eb92482` was deployed to production on Vercel (deployment `dpl_53C7mudxtKUgaTFxerovR2WyE55F`, region bom1) and was ready about 10 seconds after the build started. It serves https://project-last-stand-pi.vercel.app.
-
-| Check on the live site | Result |
-| --- | --- |
-| `GET /api/ws?selftest=full`: a WebSocket client joins, a 12-player match starts, inputs are acknowledged, snapshots arrive, a second connection takes over | `ok: true`, 30 snapshots a second, 12 players, 183 loot items, the hand-over reached the same instance |
-| `/shared/vehicle.js` | The new version: auto reverse 6 m/s, lorry 4.5 m/s, steering eases at top speed |
-| `/js/hud.js` | The new version: `setDriving` (BRAKE label) and R in the speed panel when reversing |
+The results are added here once this round is live.

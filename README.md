@@ -92,7 +92,7 @@ On phones and tablets the on-screen controls size themselves to the screen. They
 - **Attachments** fit themselves onto a compatible weapon you carry and stay on it when dropped: Extended Mag (+50% magazine, all guns), 2.5x Scope (rifle, SMG), Recoil Grip (rifle, SMG, shotgun).
 - **Throwables.** Frag grenades (2.6 s fuse, 7.5 m blast, also hurts the thrower; walls shield) and smoke grenades (a cloud for 14 s that also blocks bots' sight).
 - **Protection and healing.** Vests absorb half of incoming bullet damage until they break (Light 50, Heavy 100). Bandages restore 20 health up to 75; Med Kits restore to full. Backpacks raise how much you can carry.
-- **Vehicles.** Auto (3 seats, 54 km/h) and Lorry (2 seats, 45 km/h). Bullets and grenades damage them; at zero they explode. Driving into people hurts them.
+- **Vehicles.** Auto (3 seats, 54 km/h) and Lorry (2 seats, 45 km/h). Bullets and grenades damage them; at zero they explode. Driving into people hurts them. Vehicles are solid to each other, and one left by its driver while moving brakes to a stop.
 
 All of these numbers live in [`shared/items.js`](shared/items.js) and [`shared/vehicle.js`](shared/vehicle.js).
 
@@ -205,7 +205,8 @@ A match takes about five minutes with the default zone schedule ([`shared/zone.j
 
 | Command | What it covers |
 | --- | --- |
-| `npm test` | 97 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
+| `npm test` | 105 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, bot navigation (every building reachable, no bot stuck in 16 full bot matches, team-mates land together and revive), match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
+| `npm run test:bots` | Bug hunt by simulation: 380 whole bot-only matches (Solo, Duo, Squad, 50 players) on the real server code in under a minute. Flags errors, broken numbers, players below the ground, matches that do not end and stuck bots. Runs in CI. |
 | `npm run test:play` | Functional play-through in a real browser: 188 checks across menus, movement, weapons, healing, throwables, vehicles (driving with keyboard and with touch), team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
 | `npm run test:browser` | Smoke test: two browser tabs in one match see each other move; one leaves and the other wins. |
 | `npm run check -- <url>` | Checks any running server from outside: join, start, inputs, snapshots, connection hand-over. |
@@ -266,7 +267,7 @@ Not built:
 
 - Accounts with sign-in, friends lists and a permanent ranked ladder. These need an identity provider and a database, which is a product decision (and on Vercel, a storage add-on).
 - Native store packages (APK/IPA). The web app installs to the home screen; store builds need the Android and Apple toolchains and signing keys.
-- Vehicles do not collide with each other, and bots do not drive.
+- Bots do not drive.
 - Attachments are shown in the HUD but not on the weapon models.
 - The map is sized for up to about 30 players. The server copes with 100 (see the load test), but the island would be crowded.
 - Voice or text chat, replays and kill-cams.

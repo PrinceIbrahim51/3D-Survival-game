@@ -131,6 +131,7 @@ export class Game {
     this.fov = BASE_FOV;
     this.camDir = new THREE.Vector3(0, 0, -1);
     this.scoped = false;
+    this.camClose = false; // a wall has pushed the camera up against the character
     this.spectateId = 0;
     this.promptItem = null;
     this.promptSince = 0;
@@ -264,7 +265,7 @@ export class Game {
       const oz = v.z;
       v.x = m.mv[0]; v.y = m.mv[1]; v.z = m.mv[2]; v.yaw = m.mv[3]; v.speed = m.mv[4];
       const def = this.myVeh.def;
-      for (let i = 0; i < pending.length; i++) stepVehicle(this.world, def, v, pending[i], INPUT_DT);
+      for (let i = 0; i < pending.length; i++) stepVehicle(this.world, def, v, pending[i], INPUT_DT, this.obstacles);
       const ex = ox - v.x;
       const ey = oy - v.y;
       const ez = oz - v.z;
@@ -624,7 +625,7 @@ export class Game {
     if (driving) {
       copyVehicleState(this.vprev, this.vs);
       const before = Math.abs(this.vs.speed);
-      const lost = stepVehicle(this.world, this.myVeh.def, this.vs, inp, INPUT_DT);
+      const lost = stepVehicle(this.world, this.myVeh.def, this.vs, inp, INPUT_DT, this.obstacles);
       if (lost > 4 && before > 6) {
         this.audio.ui('hurt');
         this.shake = Math.max(this.shake, 0.6);
@@ -904,7 +905,9 @@ export class Game {
         ground: s.ground, armed: armed && !(this.myVeh && this.mySeat === 0), reloading: !!(st && st.rl),
         swim: isSwimming(this.world, s), seated: !!this.myVeh, down: !!(st && st.dn),
       });
-      view.root.visible = !this.scoped;
+      // Hidden when scoped, or when a wall has pushed the camera right up
+      // against the character (it would otherwise fill the screen).
+      view.root.visible = !this.scoped && !this.camClose;
     } else if (view.dead > 0) {
       view.root.visible = true;
       view.update(dt, {});
@@ -1072,6 +1075,7 @@ export class Game {
       // Pull the camera in when something is between it and the player.
       const hit = raycastWorld(this.world, px, pivotY, pz, vx, vy, vz, len + 0.3);
       const d = hit < len + 0.3 ? Math.max(0.2, hit - 0.3) : len;
+      this.camClose = d < 1.1 && !this.myVeh;
       cam.position.set(px + vx * d, pivotY + vy * d, pz + vz * d);
       const ground = Math.max(this.world.heightAt(cam.position.x, cam.position.z), 0) + 0.2;
       if (cam.position.y < ground) cam.position.y = ground;
@@ -1252,9 +1256,27 @@ export class Game {
 
   dispose() {
     this.app.scene.remove(this.root);
+    // Free everything this match put on the GPU: characters, vehicles, loot,
+    // effects. Without this every match left its meshes behind, and a long
+    // session on a phone slowed down and eventually ran out of memory.
+    // Geometry and materials shared with the next match are simply uploaded
+    // again when they are next drawn.
+    const geos = new Set();
+    const mats = new Set();
+    const texs = new Set();
     this.root.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
+      if (o.geometry) geos.add(o.geometry);
+      const m = o.material;
+      if (Array.isArray(m)) for (const x of m) mats.add(x);
+      else if (m) mats.add(m);
     });
+    for (const m of mats) {
+      for (const key of ['map', 'alphaMap', 'emissiveMap']) if (m[key]) texs.add(m[key]);
+      m.dispose();
+    }
+    for (const g of geos) g.dispose();
+    for (const t of texs) t.dispose();
     this.hud.setPrompt(null);
     this.hud.setUseButton(null);
     this.hud.setTakeButton(null);

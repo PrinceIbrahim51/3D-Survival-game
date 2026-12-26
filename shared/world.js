@@ -261,7 +261,9 @@ export function generateWorld(seed = WORLD_SEED) {
     const fy = y + 0.04;
     addBox(x0 - 0.25, y - 1.6, z0 - 0.25, x1 + 0.25, fy, z1 + 0.25, 'floor', o.floorC ?? 0x9a8f80);
 
-    const doorX = x0 + Math.floor(w / 2) + 0.5;
+    // Buildings 10 m or wider get an interior partition at x0 + round(w / 2)
+    // (below); a door in the N or S wall goes beside it, not through it.
+    const doorX = w >= 10 ? x0 + Math.round(w / 2) + 1.5 : x0 + Math.floor(w / 2) + 0.5;
     const doorZ = z0 + Math.floor(d / 2) + 0.5;
     const big = w >= 12 || d >= 12;
     const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[side];

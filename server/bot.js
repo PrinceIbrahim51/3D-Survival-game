@@ -64,11 +64,22 @@ export class Bot {
     this.checkX = 0;
     this.checkZ = 0;
     this.jumpUntil = 0;
+    this.wanderUntil = 0;
+    this.wanderYaw = 0;
+    this.down = null;
+    this.downAt = 0;
     this.dodgeUntil = 0;
     this.dodgeDir = 1;
     this.zonePhase = -1;
     this.zoneGoal = null;
     this.dropGoal = this.pickDropGoal();
+    // Where to land beside the team's leader (see leader()).
+    const team = match.teams.get(player.team);
+    const k = team ? Math.max(0, team.indexOf(player)) : 0;
+    this.followX = Math.sin(k * 2.1) * 4;
+    this.followZ = Math.cos(k * 2.1) * 4;
+    this.followGoal = null;
+    this.followAt = 0;
     this.inp = { mx: 0, mz: 0, yaw: this.yaw, pitch: 0, b: 0, ay: this.yaw, ap: 0 };
   }
 
@@ -90,9 +101,23 @@ export class Bot {
         best = sp;
       }
     }
-    const goal = best ? { x: best.x, z: best.z } : { x: s.x * 0.7, z: s.z * 0.7 };
+    let goal = best ? { x: best.x, z: best.z } : { x: s.x * 0.7, z: s.z * 0.7 };
+    // Most loot lies indoors: land on open ground beside it, not on the roof.
+    if (best && !(this.nav.isWalkable(best.x, best.z) && this.nav.openAbove(best.x, best.z, 200))) {
+      const open = this.nav.wayDown(best.x, best.z, 200, 10);
+      if (open) goal = { x: open[0], z: open[1] };
+    }
     taken.push(goal);
     return goal;
+  }
+
+  // Team-mates land together so they can help each other: the bots follow
+  // the team's human down, or its first bot if it has no human.
+  leader() {
+    const team = this.m.teams.get(this.p.team);
+    if (!team || team.length < 2) return null;
+    const lead = team.find((q) => !q.bot && q.alive) || team.find((q) => q.alive);
+    return lead && lead !== this.p ? lead : null;
   }
 
   onHurt(attacker) {
@@ -178,7 +203,9 @@ export class Bot {
     }
   }
 
-  findLoot(t) {
+  // area: only loot inside this circle counts (the safe zone, or the next
+  // one when it is about to close).
+  findLoot(t, area = this.m.circle) {
     const s = this.p.s;
     let best = null;
     let bestScore = 0;
@@ -193,7 +220,7 @@ export class Bot {
       if (want <= 0) continue;
       // Bots walk on the ground only: skip loot on roofs and towers.
       if (Math.abs(it.y - this.m.world.heightAt(it.x, it.z)) > 0.9) continue;
-      if (!insideCircle(this.m.circle, it.x, it.z)) continue;
+      if (!insideCircle(area, it.x, it.z)) continue;
       const score = want / (8 + Math.sqrt(d2));
       if (score > bestScore) {
         bestScore = score;
@@ -207,12 +234,12 @@ export class Bot {
     const z = this.m.zone;
     if (this.zonePhase === z.phase && this.zoneGoal) return this.zoneGoal;
     const c = z.to.r > 4 ? z.to : z.from;
-    let pt = { x: c.x, z: c.z };
+    let pt = { x: c.x, z: c.z, zone: true };
     for (let i = 0; i < 12; i++) {
       const x = c.x + (this.m.rnd() * 2 - 1) * c.r * 0.55;
       const zz = c.z + (this.m.rnd() * 2 - 1) * c.r * 0.55;
       if (this.nav.isWalkable(x, zz)) {
-        pt = { x, z: zz };
+        pt = { x, z: zz, zone: true };
         break;
       }
     }
@@ -304,7 +331,7 @@ export class Bot {
       for (const q of m.teams.get(p.team)) {
         if (q === p || !q.alive || !q.downed) continue;
         const d2 = (q.s.x - s.x) ** 2 + (q.s.z - s.z) ** 2;
-        if (d2 < 45 * 45) {
+        if (d2 < 90 * 90) {
           this.mate = q;
           if (d2 < 2 * 2) m.startRevive(p, q);
           break;
@@ -323,8 +350,12 @@ export class Bot {
     const zone = m.zone;
     const outsideNow = !insideCircle(m.circle, s.x, s.z);
     const next = zone.to.r > 4 ? zone.to : zone.from;
-    const outsideNext = !insideCircle({ x: next.x, z: next.z, r: next.r * 0.9 }, s.x, s.z);
+    // Once on the way into the safe zone, keep going until well inside it:
+    // on the boundary a bot would otherwise turn back for loot every second.
+    const headingIn = this.goal && this.goal.zone;
+    const outsideNext = !insideCircle({ x: next.x, z: next.z, r: next.r * (headingIn ? 0.75 : 0.9) }, s.x, s.z);
     const closingSoon = zone.mode === 'shrink' || zone.t1 - m.time < 25000 * zone.scale;
+    const lootArea = closingSoon ? { x: next.x, z: next.z, r: next.r * 0.85 } : m.circle;
 
     if (p.reviving) {
       this.setGoal(null); // stay put until the team-mate is up
@@ -339,7 +370,7 @@ export class Bot {
       const needLoot = !this.goal || !this.goal.item || !m.loot.has(this.goal.item);
       if (needLoot && t >= this.lootAt) {
         this.lootAt = t + 0.8;
-        const it = this.findLoot(t);
+        const it = this.findLoot(t, lootArea);
         if (it) this.setGoal({ x: it.x, z: it.z, item: it.id });
         else if (!this.goal) {
           // Nothing worth grabbing nearby: roam toward the safe area.
@@ -354,7 +385,7 @@ export class Bot {
     }
 
     if (this.goal && (!this.path || t >= this.repathAt)) {
-      this.path = this.nav.findPath(s.x, s.z, this.goal.x, this.goal.z);
+      this.path = this.nav.findPath(s.x, s.z, this.goal.x, this.goal.z, 9000, s.y);
       this.pathIdx = 0;
       this.repathAt = t + 2.5 + m.rnd();
       if (!this.path) {
@@ -410,11 +441,31 @@ export class Bot {
     inp.mz = 0;
 
     if (s.chute) {
-      const dx = this.dropGoal.x - s.x;
-      const dz = this.dropGoal.z - s.z;
+      let gx = this.dropGoal.x;
+      let gz = this.dropGoal.z;
+      const lead = this.leader();
+      if (lead) {
+        if (!this.followGoal || t >= this.followAt) {
+          this.followAt = t + 0.5;
+          const at = lead.ai && lead.s.chute ? lead.ai.dropGoal : lead.s;
+          let fx = at.x + this.followX;
+          let fz = at.z + this.followZ;
+          // Beside the leader, on open ground: not in the sea or on a roof.
+          if (!(this.nav.isWalkable(fx, fz) && this.nav.openAbove(fx, fz, 200))) {
+            const open = this.nav.wayDown(fx, fz, 200, 6);
+            fx = open ? open[0] : at.x;
+            fz = open ? open[1] : at.z;
+          }
+          this.followGoal = { x: fx, z: fz };
+        }
+        gx = this.followGoal.x;
+        gz = this.followGoal.z;
+      }
+      const dx = gx - s.x;
+      const dz = gz - s.z;
       const d = Math.sqrt(dx * dx + dz * dz);
       this.yaw = Math.atan2(-dx, -dz);
-      inp.mz = d > 2 ? 1 : 0;
+      inp.mz = d > 0.6 ? 1 : 0; // close: a pier or a gap between roofs is narrow
       inp.yaw = this.yaw;
       inp.pitch = 0;
       inp.ay = this.yaw;
@@ -460,6 +511,34 @@ export class Bot {
       moving = true;
       wantYaw = Math.atan2(-dir.x, -dir.z);
       inp.b |= BTN.SPRINT;
+    }
+
+    // Up on a roof or a platform that the ground-level grid does not know
+    // about (a parachute landing, the stairs): walk off the nearest edge first.
+    if (s.ground && s.y > this.nav.floorAt(s.x, s.z) + 1.6) {
+      if (!this.down || t >= this.downAt) {
+        this.down = this.nav.wayDown(s.x, s.z, s.y);
+        this.downAt = t + 1.5;
+      }
+      if (this.down) {
+        const dx = this.down[0] - s.x;
+        const dz = this.down[1] - s.z;
+        const d = Math.sqrt(dx * dx + dz * dz) || 1;
+        moveX = dx / d;
+        moveZ = dz / d;
+        moving = true;
+        wantYaw = Math.atan2(-moveX, -moveZ);
+        inp.b |= BTN.SPRINT;
+      }
+    } else {
+      this.down = null;
+    }
+    // Stepping aside after being stuck on the way somewhere.
+    if (t < this.wanderUntil) {
+      moveX = -Math.sin(this.wanderYaw);
+      moveZ = -Math.cos(this.wanderYaw);
+      moving = true;
+      wantYaw = this.wanderYaw;
     }
 
     const q = this.target;
@@ -544,13 +623,16 @@ export class Bot {
         this.path = null;
         this.repathAt = 0;
         this.strafe = -this.strafe;
-        if (this.goal && this.goal.item) {
-          this.stuck = (this.stuck || 0) + 1;
-          if (this.stuck >= 3) {
-            this.ignore.set(this.goal.item, t + 40);
-            this.goal = null;
-            this.stuck = 0;
-          }
+        this.stuck = (this.stuck || 0) + 1;
+        if (this.stuck >= 3) {
+          // Give up on this goal (an item for a while), step aside, and let
+          // the next think pick somewhere else.
+          if (this.goal && this.goal.item) this.ignore.set(this.goal.item, t + 40);
+          this.goal = null;
+          this.zoneGoal = null;
+          this.stuck = 0;
+          this.wanderYaw = this.m.rnd() * Math.PI * 2;
+          this.wanderUntil = t + 1.2;
         }
       } else {
         this.stuck = 0;

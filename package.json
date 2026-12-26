@@ -16,6 +16,7 @@
     "build": "node scripts/build-static.mjs",
     "test:play": "node scripts/playthrough.mjs",
     "test:load": "node scripts/loadtest.mjs",
+    "test:bots": "node scripts/bot-sim.mjs",
     "check": "node scripts/check-server.mjs"
   },
   "dependencies": {

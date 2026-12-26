@@ -532,6 +532,10 @@ if (wants('touch')) {
     await touch('touchEnd', []);
     return r;
   };
+  // Start square on the road: the auto faces wherever the player looked, and
+  // reversing at an angle from there backs it into the lorry parked nearby.
+  await page.dbg({ park: [-27.6, 12, 1.5708] });
+  await sleep(page, 700);
   a = await driveState(page);
   b = await stickFor(0, 45, 1500);
   check('pulling the stick back from a standstill reverses', b.speed < -3 && Math.hypot(b.x - a.x, b.z - a.z) > 3, b);
