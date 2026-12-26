@@ -233,7 +233,7 @@ A match takes about five minutes with the default zone schedule ([`shared/zone.j
 | --- | --- |
 | `npm test` | 110 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, bot navigation (every building reachable, no bot stuck in 16 full bot matches, team-mates land together and revive), match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
 | `npm run test:bots` | Bug hunt by simulation: 380 whole bot-only matches (Solo, Duo, Squad, 50 players) on the real server code in under a minute. Flags errors, broken numbers, players below the ground, matches that do not end and stuck bots. Runs in CI. |
-| `npm run test:play` | Functional play-through in a real browser: 188 checks across menus, movement, weapons, healing, throwables, vehicles (driving with keyboard and with touch), team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
+| `npm run test:play` | Functional play-through in a real browser: 197 checks across menus, the hero picker, heroes in a match, movement, weapons, healing, throwables, vehicles (driving with keyboard and with touch), team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
 | `npm run test:browser` | Smoke test: two browser tabs in one match see each other move; one leaves and the other wins. |
 | `npm run check -- <url>` | Checks any running server from outside: join, start, inputs, snapshots, connection hand-over. |
 | `npm run test:load` | Load test with real connections for 16, 32, 50 and 100 players. |
