@@ -10,7 +10,9 @@ import { Hud } from './hud.js';
 import { GameAudio } from './audio.js';
 import { Game } from './game.js';
 import { causeText } from './hud.js';
-import { loadProfile, saveProfile, recordMatch, OUTFITS, HATS, levelOf } from './profile.js';
+import { loadProfile, saveProfile, recordMatch, HEROES, levelOf } from './profile.js';
+import { setHeroQuality } from './heroes.js';
+import { Locker, heroPortraits } from './locker.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = isTouchDevice();
@@ -34,6 +36,7 @@ saveProfile(profile);
 const canvas = $('view');
 const quality = ['low', 'medium', 'high'].includes(settings.quality) ? settings.quality : 'medium';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
+setHeroQuality(quality);
 // Low keeps phones fast: no shadows, no anti-aliasing, and a capped resolution.
 const pixelRatio = () => Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1.5 : 2);
 renderer.setPixelRatio(pixelRatio());
@@ -190,7 +193,7 @@ async function join(mode) {
   const dbg = new URLSearchParams(location.search).get('spawn');
   net.send({
     t: 'join', name: settings.name, mode, room: settings.room, team: settings.team,
-    skin: [profile.outfit, profile.hat], pid: profile.pid,
+    skin: [profile.outfit, profile.hat, profile.hero], pid: profile.pid,
     spawn: dbg ? dbg.split(',').map(Number) : undefined,
   });
 }
@@ -253,28 +256,6 @@ function renderProfile() {
     d.append(b, label);
     box.append(d);
   }
-  const fill = (el, list, key, color) => {
-    el.textContent = '';
-    list.forEach((item, i) => {
-      const btn = document.createElement('button');
-      const locked = item.level > lv.level;
-      const sw = document.createElement('i');
-      sw.style.background = color(item);
-      btn.append(sw, locked ? `Level ${item.level}` : item.name);
-      btn.classList.toggle('on', profile[key] === i);
-      btn.classList.toggle('locked', locked);
-      btn.disabled = locked;
-      btn.addEventListener('click', () => {
-        profile[key] = i;
-        saveProfile(profile);
-        renderProfile();
-      });
-      el.append(btn);
-    });
-  };
-  const hex = (n) => '#' + n.toString(16).padStart(6, '0');
-  fill($('prof-outfits'), OUTFITS, 'outfit', (o) => `linear-gradient(90deg, ${hex(o.shirt)} 60%, ${hex(o.pants)} 60%)`);
-  fill($('prof-hats'), HATS, 'hat', (h) => (h.color ? hex(h.color) : 'transparent'));
 }
 $('open-profile').addEventListener('click', async () => {
   renderProfile();
@@ -306,6 +287,36 @@ $('open-profile').addEventListener('click', async () => {
   }
 });
 $('prof-close').addEventListener('click', () => $('profile').classList.add('hidden'));
+
+// ---- hero locker
+let portraits = null;
+const portraitList = () => {
+  if (!portraits) {
+    try {
+      portraits = heroPortraits(renderer);
+    } catch {
+      portraits = [];
+    }
+  }
+  return portraits;
+};
+function renderHeroChip() {
+  const hero = HEROES[profile.hero];
+  $('hero-chip-name').textContent = hero.name;
+  $('hero-chip-role').textContent = hero.role;
+  const src = portraits && portraits[profile.hero];
+  if (src) $('hero-chip-img').src = src;
+}
+const locker = new Locker({
+  el: $('heroes'), profile, save: () => saveProfile(profile), portraits: portraitList, onChange: renderHeroChip,
+});
+$('open-heroes').addEventListener('click', () => locker.open());
+renderHeroChip();
+// Portraits take a moment to draw, so wait until the menu is on screen.
+setTimeout(() => {
+  portraitList();
+  renderHeroChip();
+}, 400);
 $('name').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') join('quick');
 });

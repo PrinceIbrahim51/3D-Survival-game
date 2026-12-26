@@ -161,11 +161,36 @@ if (wants('desktop')) {
   check('no connection is opened before playing', await page.g(() => !window.__pls.net.connected));
   await page.click('#open-profile');
   check('profile panel opens with level 1', (await page.textContent('#prof-level')) === '1');
-  check('ten outfits are listed, later ones locked', await page.g(() => document.querySelectorAll('#prof-outfits button').length === 10 && document.querySelectorAll('#prof-outfits button.locked').length > 0));
   await page.waitForFunction(() => !document.querySelector('#prof-board').textContent.includes('Loading'), null, { timeout: 8000 }).catch(() => {});
   check('leaderboard request answers', !(await page.textContent('#prof-board')).includes('could not'), await page.textContent('#prof-board'));
   await page.click('#prof-close');
   await page.fill('#name', 'Tester');
+
+  area = 'heroes';
+  check('the menu shows the chosen hero', (await page.textContent('#hero-chip-name')) === 'Kavi');
+  await page.click('#open-heroes');
+  await page.waitForTimeout(800);
+  const locker = await page.g(() => ({
+    heroes: document.querySelectorAll('#locker-heroes button').length,
+    locked: [...document.querySelectorAll('#locker-heroes button.locked')].map((b) => +b.dataset.hero),
+    portraits: [...document.querySelectorAll('#locker-heroes img')].filter((i) => i.src.startsWith('data:image/png')).length,
+    outfits: document.querySelectorAll('#locker-outfits button').length,
+    lockedOutfits: document.querySelectorAll('#locker-outfits button.locked').length,
+    hats: document.querySelectorAll('#locker-hats button').length,
+    preview: !!document.querySelector('#locker-canvas') && document.querySelector('#locker-canvas').width > 0,
+  }));
+  check('the hero locker lists eight heroes with face portraits', locker.heroes === 8 && locker.portraits === 8, locker);
+  check('at level 1 two heroes are open and six locked', locker.locked.join() === '2,3,4,5,6,7', locker.locked);
+  check('outfits (with Signature) and hats are listed, later ones locked', locker.outfits === 11 && locker.lockedOutfits > 0 && locker.hats === 5, locker);
+  check('the 3D preview is drawn', locker.preview, locker);
+  await page.click('#locker-heroes button[data-hero="5"]');
+  check('a locked hero can be looked at but not chosen', await page.g(() => !document.querySelector('#locker-lock').classList.contains('hidden')
+    && document.querySelector('#locker-name').textContent === 'Raghu' && JSON.parse(localStorage.getItem('pls-profile')).hero === 0));
+  await page.click('#locker-heroes button[data-hero="1"]');
+  await page.click('#locker-outfits button:nth-child(2)');
+  check('choosing a hero and outfit saves them', await page.g(() => { const p = JSON.parse(localStorage.getItem('pls-profile')); return p.hero === 1 && p.outfit === 0; }));
+  await page.click('#locker-done');
+  check('closing the locker shows the new hero in the menu', (await page.textContent('#hero-chip-name')) === 'Velu' && await page.isHidden('#heroes'));
 
   area = 'start';
   await page.click('#play-practice');
@@ -177,6 +202,9 @@ if (wants('desktop')) {
   const info = await page.g(() => { const g = window.__pls.game; return { players: g.players.size, loot: g.loot.items.size, veh: g.vehicles.size, alive: g.aliveCount }; });
   check('other players, loot and vehicles are present', info.players === 3 && info.loot > 100 && info.veh >= 10, info);
   check('health starts at 100', (await page.st()).hp === 100);
+  check('the match uses the chosen hero and outfit', await page.g(() => { const g = window.__pls.game; return g.me.heroIndex === 1 && JSON.stringify(g.skins.get(g.myId)) === '[0,0,1]'; }),
+    await page.g(() => { const g = window.__pls.game; return [g.me.heroIndex, g.skins.get(g.myId)]; }));
+  check('bots are drawn as heroes too', await page.g(() => [...window.__pls.game.players.values()].every((r) => r.view.skeleton && r.view.hero)));
 
   area = 'movement';
   let a = await page.g(() => ({ x: window.__pls.game.s.x, z: window.__pls.game.s.z }));

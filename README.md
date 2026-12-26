@@ -39,7 +39,8 @@ Pick **Solo**, **Duo** or **Squad** (teams of four) at the top of the menu, then
 | Practice | Starts at once: you (and bot team-mates in Duo/Squad) against bots. |
 | Private Room | Everyone who enters the same room code plays together. The lobby shows an invite link to send to friends. |
 | Watch a live match | Spectates the busiest match in progress. |
-| Profile | Your level, stats, outfit and hat, and the server's leaderboard. |
+| Hero (the card under your name) | Choose your hero, outfit and hat, with a 3D preview you can turn by dragging. |
+| Profile | Your level, stats and unlocks, and the server's leaderboard. |
 
 Players who enter a lobby together are put on the same team.
 
@@ -96,9 +97,32 @@ On phones and tablets the on-screen controls size themselves to the screen. They
 
 All of these numbers live in [`shared/items.js`](shared/items.js) and [`shared/vehicle.js`](shared/vehicle.js).
 
+### Heroes
+
+![The eight heroes](docs/heroes-lineup.jpg)
+
+Eight original heroes, each with their own face, build, hairstyle and signature outfit:
+
+| Hero | Role | Unlocks at | Look |
+| --- | --- | --- | --- |
+| Kavi | Scout | level 1 | Ponytail, teal track jacket, cargo trousers, goggles |
+| Velu | Mechanic | level 1 | Moustache, tank top, work trousers with knee pads, gloves |
+| Leela | Medic | level 2 | Bun, white hoodie with a medic armband, jeans |
+| Dev | Runner | level 3 | Fade, striped tee, shorts, high-tops, headphones |
+| Tara | Sharpshooter | level 4 | Long braid, kurta with a scarf, sandals |
+| Raghu | Heavy | level 5 | Beard, padded jacket, boots, dog tags, pouches |
+| Selvi | Captain | level 6 | Curly grey hair, glasses, bangles, capri trousers |
+| Shade | Infiltrator | level 8 | Hood up and face mask, joggers |
+
+Heroes change only how you look: every hero has the same hitbox, speed and health. On top of a hero you can wear their Signature outfit or any of the ten outfit colours, and a hat.
+
+![Heroes in a match](docs/heroes-in-game.jpg)
+
+Each hero is one skinned mesh with a 19-bone skeleton, built in the browser by [`client/js/heroes.js`](client/js/heroes.js) (there are no model files). Animation is procedural: walking, running, crouching, jumping, swimming, parachuting, driving, crawling when knocked down and falling when eliminated, with both hands placed on the weapon by inverse kinematics and eyes that blink. Heroes in the distance switch to a lighter version of their mesh (about a third of the triangles), and the low graphics setting uses fewer triangles and simpler shading.
+
 ### Profile and progression
 
-Every finished match earns experience (kills, damage, placing, a win bonus). Levels unlock ten outfits and four hats, which other players see. The profile is stored in your browser; there are no accounts or passwords. The server keeps a leaderboard of ranked points, identified by a random id from your browser.
+Every finished match earns experience (kills, damage, placing, a win bonus). Levels unlock heroes, ten outfits and four hats, which other players see. The profile is stored in your browser; there are no accounts or passwords. The server keeps a leaderboard of ranked points, identified by a random id from your browser.
 
 ### The map
 
@@ -148,7 +172,9 @@ client/            Browser game (plain ES modules, no build step)
   js/main.js       menus, lobby, profile, settings, render loop
   js/game.js       one match: prediction, interpolation, camera, events
   js/scene.js      terrain, buildings, trees, props, sky, water, map image
-  js/models.js     characters, outfits, weapons, vehicles, loot
+  js/heroes.js     heroes: procedural skinned meshes, hats, gear, animation
+  js/locker.js     hero picker with 3D preview and face portraits
+  js/models.js     weapons, vehicles, loot, name tags
   js/effects.js    tracers, flashes, explosions, smoke, zone wall
   js/hud.js        HUD, team panel, minimap
   js/input.js      keyboard, mouse and touch
@@ -205,7 +231,7 @@ A match takes about five minutes with the default zone schedule ([`shared/zone.j
 
 | Command | What it covers |
 | --- | --- |
-| `npm test` | 105 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, bot navigation (every building reachable, no bot stuck in 16 full bot matches, team-mates land together and revive), match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
+| `npm test` | 110 unit, rule and end-to-end tests: inventory, damage, zone, physics, vehicles, teams, world generation, bot navigation (every building reachable, no bot stuck in 16 full bot matches, team-mates land together and revive), match rules, anti-cheat checks, reconnects, and real WebSocket clients playing a room. Runs in CI. |
 | `npm run test:bots` | Bug hunt by simulation: 380 whole bot-only matches (Solo, Duo, Squad, 50 players) on the real server code in under a minute. Flags errors, broken numbers, players below the ground, matches that do not end and stuck bots. Runs in CI. |
 | `npm run test:play` | Functional play-through in a real browser: 188 checks across menus, movement, weapons, healing, throwables, vehicles (driving with keyboard and with touch), team play, touch controls, every on-screen button on twenty phone and tablet screen sizes, watching, private rooms, reconnecting and finishing a match. |
 | `npm run test:browser` | Smoke test: two browser tabs in one match see each other move; one leaves and the other wins. |
@@ -258,7 +284,7 @@ Built:
 - [x] Shrinking safe zone; lobby, match start and end, results
 - [x] Bots that fight, loot, drive nothing, revive team-mates and fill empty seats
 - [x] Reconnecting to a match in progress; watching live matches; private rooms with invite links
-- [x] Profile, levels, outfits and hats; server leaderboard
+- [x] Eight original heroes (skinned, animated, built in code) with a hero picker; levels unlock heroes, outfits and hats; server leaderboard
 - [x] Touch controls and a low graphics setting for phones; installable as a home-screen app
 - [x] Relevancy filtering, compressed snapshots, load-tested to 100 players per match
 - [x] Automated unit, functional, smoke and load tests; deployed on Vercel

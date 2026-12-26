@@ -18,7 +18,8 @@ import {
   adsSpreadScale,
 } from '/shared/items.js';
 import { zoneCircleAt, insideCircle } from '/shared/zone.js';
-import { createCharacter, createVehicleView, createNameTag, LootView } from './models.js';
+import { createVehicleView, createNameTag, LootView } from './models.js';
+import { createCharacter, heroFarRange } from './heroes.js';
 import { Effects } from './effects.js';
 import { causeText } from './hud.js';
 
@@ -917,6 +918,11 @@ export class Game {
 
   updateRemotes(dt) {
     const rt = this.renderTime;
+    // Heroes in the distance use cheaper geometry. Zooming in (a scope)
+    // brings them closer.
+    const cam = this.app.camera;
+    const zoom = cam.fov / BASE_FOV;
+    const far2 = (heroFarRange() / zoom) ** 2;
     for (const [id, r] of this.players) {
       const view = r.view;
       if (r.dying) {
@@ -952,6 +958,7 @@ export class Game {
       const ride = seated ? this.seatOf.get(id) : null;
       view.root.position.set(x, y, z);
       view.root.rotation.y = ride ? ride.yaw : r.yaw;
+      view.setFar((x - cam.position.x) ** 2 + (y - cam.position.y) ** 2 + (z - cam.position.z) ** 2 > far2);
       view.setWeapon(b.w);
       view.update(dt, {
         speed: r.speed, pitch: a.pitch + (b.pitch - a.pitch) * k, crouch: r.crouch, chute: r.chute,
@@ -1266,6 +1273,7 @@ export class Game {
     const texs = new Set();
     this.root.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
+      if (o.isSkinnedMesh) o.skeleton.dispose();
       if (o.geometry) geos.add(o.geometry);
       const m = o.material;
       if (Array.isArray(m)) for (const x of m) mats.add(x);

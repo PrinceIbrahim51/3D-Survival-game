@@ -109,6 +109,7 @@
       <label class="field">Player name
         <input id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Enter a name">
       </label>
+      <button id="open-heroes" class="hero-chip"><img id="hero-chip-img" alt=""><span><b id="hero-chip-name">Hero</b><small id="hero-chip-role">Choose your hero</small></span><em>Change</em></button>
       <div class="seg" id="teamsize" role="group" aria-label="Team size">
         <button data-team="1" class="on">Solo</button>
         <button data-team="2">Duo</button>
@@ -171,13 +172,31 @@
       <p class="tag">Level <b id="prof-level">1</b> <span id="prof-xp"></span></p>
       <div class="xpbar"><i id="prof-bar"></i></div>
       <div class="stats" id="prof-stats"></div>
-      <h3>Outfit</h3>
-      <div class="swatches" id="prof-outfits"></div>
-      <h3>Hat</h3>
-      <div class="swatches" id="prof-hats"></div>
       <h3>Top players on this server</h3>
       <ol id="prof-board"><li class="dim">Loading...</li></ol>
       <div class="buttons row"><button id="prof-close" class="primary">Done</button><span></span></div>
+    </div>
+  </div>
+
+  <!-- ===================== hero locker ===================== -->
+  <div id="heroes" class="overlay hidden">
+    <div class="panel locker">
+      <div class="locker-stage">
+        <canvas id="locker-canvas"></canvas>
+        <div class="locker-name"><h2 id="locker-name"></h2><p id="locker-role" class="tag"></p></div>
+        <p id="locker-lock" class="locker-lock hidden"></p>
+        <p id="locker-bio" class="locker-bio"></p>
+      </div>
+      <div class="locker-side">
+        <h3>Hero</h3>
+        <div class="heroes" id="locker-heroes"></div>
+        <h3>Outfit</h3>
+        <div class="swatches" id="locker-outfits"></div>
+        <h3>Hat</h3>
+        <div class="swatches" id="locker-hats"></div>
+        <p class="tag small-print">Looks only: every hero has the same size, speed and health.</p>
+        <div class="buttons row"><button id="locker-done" class="primary">Done</button><span></span></div>
+      </div>
     </div>
   </div>
 
