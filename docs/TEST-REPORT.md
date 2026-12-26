@@ -113,4 +113,10 @@ npm run test:load                # load
 
 ## Deployment check
 
-The results are added here once this round is live.
+Commit `c642c65` was deployed to production on Vercel (deployment `dpl_J5A6msUJ1ekpGNRNqCM3x9QJdEgA`, region bom1) and was ready about 10 seconds after the build started. It serves https://project-last-stand-pi.vercel.app.
+
+| Check on the live site | Result |
+| --- | --- |
+| `GET /api/ws?selftest=full`: a WebSocket client joins, a 12-player match starts, inputs are acknowledged, snapshots arrive, a second connection takes over | `ok: true`, 30 snapshots a second, 12 players, 175 loot items, the hand-over reached the same instance |
+| `/shared/vehicle.js` | The new version: `stepVehicle` takes the other vehicles as obstacles |
+| `/shared/world.js` | The new version: a north or south door goes beside the inner wall of a wide building |
